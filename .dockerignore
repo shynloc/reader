@@ -19,3 +19,8 @@ deploy
 .venv
 var
 docs/SCHEDULER_TASK_ID.txt
+
+# Local deployment configuration and documentation assets
+**/.env*
+docs/workbench
+.github/screenshots

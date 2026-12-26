@@ -1,0 +1,64 @@
+# For a new, empty workspace. Supply an existing Reader Workbench image locally.
+name: reader-workbench
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: reader
+      POSTGRES_USER: reader
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reader -d reader"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    restart: unless-stopped
+
+  migrate:
+    image: ${WORKBENCH_IMAGE:?Set WORKBENCH_IMAGE to an existing image}
+    pull_policy: never
+    working_dir: /app
+    command: ["node", "scripts/migrate-deployment.mjs"]
+    environment:
+      DATABASE_URL: postgres://reader:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/reader
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    image: ${WORKBENCH_IMAGE:?Set WORKBENCH_IMAGE to an existing image}
+    pull_policy: never
+    working_dir: /app
+    command: ["node", "server.js"]
+    environment:
+      DATABASE_URL: postgres://reader:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/reader
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      TZ: Asia/Shanghai
+      APP_URL: ${APP_URL:-http://127.0.0.1:5589}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN}
+      WB_MASTER_KEY: ${WB_MASTER_KEY:?Set WB_MASTER_KEY}
+      WB_OWNER_SETUP_CODE_SHA256: ${WB_OWNER_SETUP_CODE_SHA256:-}
+      WB_MEDIA_DIR: /app/var/media
+      WB_WORKER_DISABLED: "1"
+      WB_PUBLICATION_WORKER_DISABLED: "1"
+    ports:
+      - "127.0.0.1:${APP_PORT:-5589}:3000"
+    volumes:
+      - media:/app/var/media
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+volumes:
+  pgdata:
+  media:

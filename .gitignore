@@ -1,0 +1,33 @@
+# Local configuration, credentials and scheduler state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+docs/SCHEDULER_TASK_ID.txt
+docs/scheduler-meta.json
+
+# Generated reports, local backups and database exports
+/var/
+*.bak*
+*.dump
+*.sql.gz
+*.log
+*.sqlite*
+*.tgz
+*.tar.gz
+*.zip
+
+# Builds, dependencies and editor files
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store

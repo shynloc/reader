@@ -1,0 +1,137 @@
+{
+  "updated_at": "2026-09-03",
+  "notes": "Primary RSS whitelist for morning digests. Aggregators are clues only — never use aggregator URLs as final source_url.",
+  "feeds": [
+    {
+      "id": "openai",
+      "name": "OpenAI Blog",
+      "url": "https://openai.com/blog/rss.xml",
+      "domains": ["openai.com"],
+      "kind": "primary"
+    },
+    {
+      "id": "hf",
+      "name": "Hugging Face Blog",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "domains": ["huggingface.co"],
+      "kind": "primary"
+    },
+    {
+      "id": "google-ai",
+      "name": "Google AI Blog",
+      "url": "https://blog.google/technology/ai/rss/",
+      "domains": ["blog.google", "ai.google", "deepmind.google"],
+      "kind": "primary"
+    },
+    {
+      "id": "techcrunch-ai",
+      "name": "TechCrunch AI",
+      "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
+      "domains": ["techcrunch.com"],
+      "kind": "primary"
+    },
+    {
+      "id": "theverge-ai",
+      "name": "The Verge AI",
+      "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+      "domains": ["theverge.com"],
+      "kind": "primary"
+    },
+    {
+      "id": "mit-tr",
+      "name": "MIT Technology Review",
+      "url": "https://www.technologyreview.com/feed/",
+      "domains": ["technologyreview.com"],
+      "kind": "primary"
+    },
+    {
+      "id": "arstechnica-tech",
+      "name": "Ars Technica Technology Lab",
+      "url": "https://feeds.arstechnica.com/arstechnica/technology-lab",
+      "domains": ["arstechnica.com"],
+      "kind": "primary"
+    },
+    {
+      "id": "deepmind",
+      "name": "Google DeepMind Blog",
+      "url": "https://deepmind.google/blog/rss.xml",
+      "domains": ["deepmind.google", "blog.google"],
+      "kind": "primary"
+    },
+    {
+      "id": "wired-ai",
+      "name": "WIRED AI",
+      "url": "https://www.wired.com/feed/tag/ai/latest/rss",
+      "domains": ["wired.com"],
+      "kind": "primary"
+    },
+    {
+      "id": "venturebeat-ai",
+      "name": "VentureBeat AI",
+      "url": "https://venturebeat.com/category/ai/feed/",
+      "domains": ["venturebeat.com"],
+      "kind": "primary"
+    },
+    {
+      "id": "marktechpost",
+      "name": "MarkTechPost",
+      "url": "https://www.marktechpost.com/feed/",
+      "domains": ["marktechpost.com"],
+      "kind": "primary"
+    },
+    {
+      "id": "arxiv-cs-ai",
+      "name": "arXiv cs.AI",
+      "url": "https://rss.arxiv.org/rss/cs.AI",
+      "domains": ["arxiv.org"],
+      "kind": "primary"
+    },
+    {
+      "id": "hnrss-ai",
+      "name": "HN Newest (AI/LLM clue)",
+      "url": "https://hnrss.org/newest?q=AI+OR+LLM",
+      "domains": ["news.ycombinator.com"],
+      "kind": "aggregator",
+      "note": "Aggregator/clue only — follow outbound article links; never use HN URL as final source_url."
+    }
+  ],
+  "rejected": [
+    {
+      "url": "https://36kr.com/feed",
+      "reason": "HTTP 200 but HTML challenge page, not XML feed (2026-09-03)"
+    },
+    {
+      "url": "https://www.anthropic.com/news/rss.xml",
+      "reason": "HTTP 404 (2026-09-03)"
+    },
+    {
+      "url": "https://blogs.microsoft.com/ai/feed/",
+      "reason": "HTTP 410 Gone (2026-09-03)"
+    }
+  ],
+  "allowlist_domains": [
+    "openai.com",
+    "huggingface.co",
+    "blog.google",
+    "ai.google",
+    "deepmind.google",
+    "techcrunch.com",
+    "theverge.com",
+    "technologyreview.com",
+    "arstechnica.com",
+    "wired.com",
+    "venturebeat.com",
+    "marktechpost.com",
+    "arxiv.org",
+    "anthropic.com",
+    "microsoft.com",
+    "github.com",
+    "nvidia.com",
+    "meta.com",
+    "ai.meta.com",
+    "reuters.com",
+    "bloomberg.com",
+    "nature.com",
+    "science.org"
+  ]
+}

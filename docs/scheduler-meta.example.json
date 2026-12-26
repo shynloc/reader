@@ -1,0 +1,12 @@
+{
+  "engine": "mimo",
+  "scheduler": "hermes_cron",
+  "cron_name": "reader-morning-digest",
+  "cron_expression": "25 7 * * *",
+  "timezone": "Asia/Shanghai",
+  "daily_interval": "cron:25 7 * * *",
+  "daily_task_id": "example",
+  "daily_created_at": "2026-01-01T00:00:00Z",
+  "daily_expires_hint_days": 7,
+  "renewal_task_id": ""
+}

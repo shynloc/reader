@@ -1,0 +1,16 @@
+# Candidate only: fill placeholders and independently approve before use.
+# One instance and config per role; this file does not install or enable one.
+[Unit]
+Description=Reader Hermes fixed relay for %i
+
+[Service]
+Type=exec
+User=root
+Group=root
+RuntimeDirectory=reader-hermes-relay-%i
+RuntimeDirectoryMode=0755
+ExecStart=@HOST_PYTHON@ @APPROVED_BRIDGE_DIR@/fixed_egress_relay.py --enable --config @ROOT_CONTROLLED_RELAY_CONFIG_DIR@/%i.json
+NoNewPrivileges=yes
+UMask=0077
+Restart=no
+KillMode=control-group

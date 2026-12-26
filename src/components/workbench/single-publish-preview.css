@@ -1,0 +1,9 @@
+.wb-single-publish-preview{display:grid;gap:14px;min-width:0}
+.wb-single-publish-meta{display:flex;align-items:start;justify-content:space-between;gap:12px}
+.wb-single-publish-meta h3,.wb-single-publish-meta p{margin:0 0 5px}
+.wb-single-publish-label{color:var(--accent);font-size:10px;font-weight:700;letter-spacing:.14em;white-space:nowrap}
+.wb-single-publish-preview>p{margin:0;line-height:1.7}
+.wb-single-publish-paper{max-height:550px;overflow:auto;min-height:80px}
+.wb-single-publish-preview pre{max-height:350px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.wb-frozen-copy{display:grid;gap:10px;margin:12px 0}
+.wb-frozen-copy p{margin:0;line-height:1.7}

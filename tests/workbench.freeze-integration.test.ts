@@ -1,0 +1,92 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,randomUUID} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {mkdtemp,mkdir,readFile,readdir,realpath,rm,symlink,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname,isAbsolute,join,relative,resolve} from 'node:path';
+import {createRequire,syncBuiltinESMExports} from 'node:module';
+
+const run=promisify(execFile),filename='tests/workbench.freeze-integration.test.ts',marker='DO_NOT_ECHO_INTEGRATION_FIXTURE_SECRET';
+const globals=globalThis as unknown as {readerEmbedded?:Promise<import('@electric-sql/pglite').PGlite>;readerPool?:unknown;readerWorkbenchWorker?:{timer?:unknown;inFlight?:unknown;stopping?:boolean}};
+function deferred(){let resolve!:()=>void;const promise=new Promise<void>(yes=>resolve=yes);return {promise,resolve};}
+async function until(predicate:()=>boolean|Promise<boolean>){const deadline=Date.now()+10000;while(!await predicate()){assert.ok(Date.now()<deadline,'fixture wait timeout');await new Promise<void>(done=>setTimeout(done,1));}}
+const binding=()=>({artifactId:randomUUID(),cipherSha256:'1'.repeat(64),plaintextSha256:'2'.repeat(64),databaseSha256:'3'.repeat(64),schemaSha256:'4'.repeat(64)});
+async function child(mode:string){
+  let phase='fixture-guard';
+  try{
+    const root=resolve(process.env.FREEZE_INTEGRATION_FIXTURE_ROOT||''),actual=await readFile(join(root,'.freeze-integration-fixture'),'utf8');assert.equal(actual,process.env.FREEZE_INTEGRATION_FIXTURE_NONCE);assert.ok(relative(resolve(tmpdir()),root).startsWith('reader-freeze-integration-'));
+    const integration=await import('../src/lib/workbench/freeze-integration'),database=await import('../src/lib/db'),worker=await import('../src/lib/workbench/worker');
+    const {runLocalFreezeOperation:operation,isLocalFreezeUnavailable:unavailable,adoptLocalFreezeTracking:adopt,getLocalFreezeStatus:status,getAdoptedLocalFreezeRuntime:getRuntime}=integration;
+    const error=(expected?:string)=>(error:unknown)=>unavailable(error)&&(!expected||(error as {code?:string}).code===expected)&&!String(error).includes(marker);
+    phase=mode;
+    if(mode==='pg'){
+      assert.equal(process.env.LOCAL_PGLITE_PATH,'');let calls=0;const require=createRequire(import.meta.url),fs=require('node:fs/promises') as Record<string,unknown>,originals=new Map<string,unknown>();
+      for(const name of ['lstat','realpath','readdir','open','mkdir']){originals.set(name,fs[name]);fs[name]=async()=>{calls++;throw new Error(marker);};}syncBuiltinESMExports();
+      try{await adopt();assert.equal(await operation('http',()=>81),81);assert.deepEqual(await status(),{local:false,tracking:false,blocked:false,phase:'not-local'});assert.equal(globals.readerEmbedded,undefined);assert.equal(globals.readerPool,undefined);assert.equal(calls,0);}finally{for(const [name,value]of originals)fs[name]=value;syncBuiltinESMExports();}
+    }else if(mode==='unadopted'){
+      let effects=0;await assert.rejects(operation('http',()=>effects++),error('local_tracking_not_adopted'));await assert.rejects(database.query('SELECT 1'),error('local_tracking_not_adopted'));assert.equal(effects,0);assert.equal(globals.readerEmbedded,undefined);await assert.rejects(adopt(),error('local_tracking_not_fresh'));
+    }else if(mode==='passive'){
+      await adopt();await database.query('CREATE TABLE fixture_private(id text PRIMARY KEY, value text)');assert.ok(globals.readerEmbedded);process.env.WB_LOCAL_FREEZE_TRACKING='1';await assert.rejects(adopt(),error('local_tracking_not_fresh'));await assert.rejects(database.query('SELECT 1'),error('local_tracking_not_adopted'));await (await globals.readerEmbedded!).close();
+    }else if(mode==='fenced'||mode==='invalid-path'){
+      const {register}=await import('../src/instrumentation');await register();assert.equal(worker.getWorkerHealth().running,false);
+      const {GET}=await import('../src/app/api/workbench/[...path]/route');const denied=await GET(new Request('http://127.0.0.1:4999/api/workbench/records/projects'),{params:Promise.resolve({path:['records','projects']})});assert.equal(denied.status,503);assert.equal((await denied.json()).code,'workspace_frozen');
+      let effects=0;await assert.rejects(operation('http',()=>effects++),error(mode==='fenced'?'local_source_fenced':'local_freeze_configuration'));await assert.rejects(database.query('CREATE TABLE must_not_exist(id int)'),error());assert.equal(effects,0);assert.equal(globals.readerEmbedded,undefined);assert.equal(globals.readerPool,undefined);assert.equal((await status()).blocked,true);
+    }else if(mode==='master-drift'){
+      await adopt();const originalMaster=integration.getBoundLocalFreezeMasterKey(),runtime=await getRuntime(),source=runtime.status().source;process.env.WB_MASTER_KEY='fixture-only-replaced-master-'+randomUUID();
+      let snapshotCalls=0,closeCalls=0;const {createLocalFreezeController}=await import('../src/lib/workbench/freeze-control');const controller=createLocalFreezeController({async actor(){return {id:'fixture-owner',name:'Fixture Owner',type:'owner',scopes:['*']};},status,runtime:getRuntime,masterKey:integration.getBoundLocalFreezeMasterKey,async stopWorker(){},async closeDatabase(){closeCalls++;},async createSnapshot(){snapshotCalls++;throw new Error(marker);},async openSnapshot(){throw new Error(marker);}});
+      const response=await operation('http',()=>controller.POST(new Request('http://127.0.0.1:4999/api/workbench/freeze',{method:'POST',headers:{cookie:'reader_wb_session=fixture',origin:'http://127.0.0.1:4999','content-type':'application/json'},body:JSON.stringify({action:'freeze',...source})})));assert.equal(response.status,503);assert.equal((await response.json()).code,'workspace_frozen');assert.equal(snapshotCalls,0);assert.equal(closeCalls,0);assert.equal(runtime.status().phase,'open');assert.equal(runtime.status().durableIntent,false);assert.equal(runtime.status().hasReceipt,false);assert.equal(globals.readerEmbedded,undefined);assert.equal((await readdir(root)).some(name=>name.startsWith('.reader-local-freeze-')),false);
+      process.env.WB_MASTER_KEY=originalMaster;assert.equal(integration.getBoundLocalFreezeMasterKey(),originalMaster);assert.equal(await operation('http',()=>91),91);
+    }else if(mode==='lifecycle'){
+      const {register}=await import('../src/instrumentation');await register();const initial=await status();assert.equal(initial.runtime?.adopted,true);assert.equal(initial.phase,'open');assert.equal(worker.getWorkerHealth().running,false);
+      await database.query('CREATE TABLE fixture_private(id text PRIMARY KEY,value text)');await database.query('INSERT INTO fixture_private(id,value) VALUES($1,$2)',['first','original']);
+      const originalPromise=globals.readerEmbedded!,instance=await originalPromise,originalClose=instance.close.bind(instance),originalQuery=instance.query.bind(instance),closing=deferred();let closeCalls=0,queryCalls=0;
+      instance.query=((...args:Parameters<typeof instance.query>)=>{queryCalls++;return originalQuery(...args);}) as typeof instance.query;
+      instance.close=async()=>{closeCalls++;await closing.promise;await originalClose();};
+      const {ensureWorkbenchSchema}=await import('../src/lib/workbench/schema');await ensureWorkbenchSchema();await database.query('INSERT INTO wb_agents(id,name,token_hash,scopes) VALUES($1,$2,$3,$4::jsonb)',['route-fixture-agent','Fixture',createHash('sha256').update('fixture-route-token').digest('hex'),'["projects:read"]']);
+      const {GET}=await import('../src/app/api/workbench/[...path]/route'),get=()=>GET(new Request('http://127.0.0.1:4999/api/workbench/records/projects',{headers:{authorization:'Bearer fixture-route-token'}}),{params:Promise.resolve({path:['records','projects']})});
+      const admittedGet=await get();assert.equal(admittedGet.status,200);assert.ok((await database.query('SELECT last_used_at FROM wb_agents WHERE id=$1',['route-fixture-agent'])).rows[0].last_used_at);
+      const runtime=await getRuntime(),held=deferred(),started=deferred();const old=operation('http',async()=>{await database.query('SELECT value FROM fixture_private');started.resolve();await held.promise;await database.withTransaction(async tx=>{await tx.query('INSERT INTO fixture_private(id,value) VALUES($1,$2)',['last','saved after freeze start']);});});await started.promise;
+      let snapshots=0;const freezing=operation('http',()=>runtime.freeze({stopWorker:worker.stopWorkbenchWorker,async snapshot(){snapshots++;assert.equal((await database.query<{count:string}>('SELECT count(*)::text AS count FROM fixture_private')).rows[0].count,'2');return binding();},closeDatabase:database.closeExistingLocalFreezeDatabase,timeoutMs:10000}));void freezing.catch(()=>{});
+      await until(()=>runtime.status().phase==='draining');let effects=0;await assert.rejects(operation('http',()=>effects++),error());await assert.rejects(database.query('INSERT INTO fixture_private VALUES($1,$2)',['denied','never']),error());assert.equal(effects,0);assert.equal(closeCalls,0);held.resolve();await old;assert.equal(runtime.status().phase,'draining');assert.equal(closeCalls,0);assert.deepEqual(await admittedGet.json(),{items:[],nextOffset:null});
+      await until(()=>closeCalls===1||runtime.status().phase==='failed');assert.equal(runtime.status().phase,'closing');assert.equal(runtime.status().hasReceipt,false);assert.equal(runtime.status().closeFulfilled,false);const joinedClose=database.closeExistingLocalFreezeDatabase();closing.resolve();await Promise.all([freezing,joinedClose]);assert.equal(closeCalls,1);assert.equal(snapshots,1);assert.equal(runtime.status().phase,'closed');assert.equal(globals.readerEmbedded,originalPromise);
+      const afterCloseQueries=queryCalls,deniedGet=await get();assert.equal(deniedGet.status,503);assert.equal((await deniedGet.json()).code,'workspace_frozen');assert.equal(queryCalls,afterCloseQueries);
+      await assert.rejects(database.query('SELECT 1'),error());delete process.env.WB_LOCAL_FREEZE_TRACKING;delete process.env.WB_MASTER_KEY;await assert.rejects(database.query('SELECT 1'),error());delete process.env.LOCAL_PGLITE_PATH;await assert.rejects(database.query('SELECT 1'),error('local_source_changed'));assert.equal(globals.readerPool,undefined);
+      process.stdout.write(JSON.stringify({ok:true,mode,closeCalls,snapshots,sourceId:initial.runtime!.source.sourceId}));return;
+    }else if(mode==='worker'){
+      const {register}=await import('../src/instrumentation');await register();const {ensureWorkbenchSchema}=await import('../src/lib/workbench/schema');await ensureWorkbenchSchema();await database.query('INSERT INTO wb_users(id,email,name,password_hash) VALUES($1,$2,$3,$4)',['fixture-owner','fixture@example.invalid','Fixture','not-a-real-auth-hash']);
+      const held=deferred(),entered=deferred();process.env.WB_WORKER_DISABLED='0';const tick=worker.tickWorkbenchJobs({async syncReaderDatabase(){entered.resolve();await held.promise;await database.query('UPDATE wb_users SET name=$1',['Finished fixture tick']);return {status:'idle',attempted:false,created:0,preserved:0,mappings:0,digests:0,bootstrapComplete:false,pendingDigests:0,nextRunAt:null,lastSuccessAt:null};}});
+      assert.equal(worker.startWorkbenchWorker().running,true);await entered.promise;const stopped=worker.stopWorkbenchWorker();assert.equal(worker.getWorkerHealth().running,false);assert.equal(worker.stopWorkbenchWorker(),stopped);let finished=false;void stopped.then(()=>{finished=true;});await new Promise<void>(done=>setTimeout(done,5));assert.equal(finished,false);held.resolve();await Promise.all([tick,stopped]);assert.equal(finished,true);assert.equal((await database.query<{name:string}>('SELECT name FROM wb_users')).rows[0].name,'Finished fixture tick');await assert.rejects(worker.tickWorkbenchJobs(),error('local_source_fenced'));assert.equal(worker.startWorkbenchWorker().running,false);await (await globals.readerEmbedded!).close();
+    }else if(mode==='transaction'){
+      await adopt();await database.query('CREATE TABLE fixture_private(id int PRIMARY KEY)');let escaped!:import('pg').PoolClient;
+      await database.withTransaction(async tx=>{escaped=tx;await tx.query('INSERT INTO fixture_private VALUES(1)');});await assert.rejects(escaped.query('INSERT INTO fixture_private VALUES(2)') as Promise<unknown>,error('local_transaction_closed'));assert.equal((await database.query<{count:string}>('SELECT count(*)::text AS count FROM fixture_private')).rows[0].count,'1');await assert.rejects(database.closeExistingLocalFreezeDatabase(),error('local_close_not_allowed'));await (await globals.readerEmbedded!).close();
+    }else if(mode==='changed-path'){
+      await adopt();await database.query('CREATE TABLE fixture_private(id int PRIMARY KEY)');process.env.LOCAL_PGLITE_PATH=join(root,'other-db');await assert.rejects(database.query('SELECT 1'),error('local_source_changed'));await (await globals.readerEmbedded!).close();
+    }else assert.fail('unknown fixture mode');
+    process.stdout.write(JSON.stringify({ok:true,mode}));
+  }catch(error){process.stderr.write(JSON.stringify({ok:false,phase,code:typeof(error as {code?:unknown}).code==='string'?(error as {code:string}).code:'fixture_assertion_failed'}));process.exitCode=1;}
+}
+async function fixture(body:(root:string,nonce:string,invoke:(mode:string,options?:{tracking?:boolean;key?:boolean;path?:string;appURL?:string})=>Promise<Record<string,unknown>>)=>Promise<void>){
+  const root=await mkdtemp(join(tmpdir(),'reader-freeze-integration-')),nonce=randomUUID(),markerFile=join(root,'.freeze-integration-fixture');await writeFile(markerFile,nonce,{flag:'wx'});await mkdir(join(root,'db'));
+  const invoke=async(mode:string,options:{tracking?:boolean;key?:boolean;path?:string;appURL?:string}={})=>{
+    const environment:NodeJS.ProcessEnv={PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TEMP:tmpdir(),TMP:tmpdir(),NODE_ENV:'development',NEXT_RUNTIME:'nodejs',WB_WORKER_DISABLED:'1',APP_URL:options.appURL||'http://127.0.0.1:4999',DATABASE_URL:'',LOCAL_PGLITE_PATH:mode==='pg'?'':options.path||join(root,'db'),WB_LOCAL_FREEZE_TRACKING:options.tracking===false?'':'1',WB_MASTER_KEY:options.key===false?'':'fixture-only-freeze-master-'+nonce,FREEZE_INTEGRATION_FIXTURE_ROOT:root,FREEZE_INTEGRATION_FIXTURE_NONCE:nonce};
+    const result=await run(process.execPath,['--import','tsx',filename,'--fixture-child',mode],{cwd:process.cwd(),env:environment,windowsHide:true,timeout:45000,maxBuffer:2*1024*1024});assert.equal(result.stderr,'');return JSON.parse(result.stdout) as Record<string,unknown>;
+  };
+  try{await body(root,nonce,invoke);}finally{const absolute=resolve(root),inside=relative(resolve(tmpdir()),absolute);assert.ok(inside.startsWith('reader-freeze-integration-')&&!inside.includes('..')&&!isAbsolute(inside));assert.equal(await readFile(markerFile,'utf8'),nonce);await rm(absolute,{recursive:true,force:true});}
+}
+
+if(process.argv.includes('--fixture-child'))void child(process.argv.at(-1)!);
+else {
+  test('normal PG mode does not perform local filesystem/key work or create PGlite/pool state',async()=>fixture(async(_root,_nonce,invoke)=>{assert.deepEqual(await invoke('pg',{key:false}),{ok:true,mode:'pg'});}));
+  test('tracking refuses operation-before-adoption and cannot retroactively adopt a passive/legacy singleton',async()=>{await fixture(async(_root,_nonce,invoke)=>{assert.deepEqual(await invoke('unadopted'),{ok:true,mode:'unadopted'});});await fixture(async(_root,_nonce,invoke)=>{assert.deepEqual(await invoke('passive',{tracking:false}),{ok:true,mode:'passive'});});});
+  test('a valid-length master hot reload is refused before freeze intent, snapshot or database close',async()=>fixture(async(_root,_nonce,invoke)=>{assert.deepEqual(await invoke('master-drift'),{ok:true,mode:'master-drift'});}));
+  test('fresh instrumentation tracks complete late writes and awaits precisely the existing PGlite close once',async()=>fixture(async(root,_nonce,invoke)=>{const result=await invoke('lifecycle');assert.equal(result.closeCalls,1);assert.equal(result.snapshots,1);const sidecars=(await readdir(root)).filter(name=>name.startsWith('.reader-local-freeze-'));assert.equal(sidecars.length,1);const canonical=await realpath(join(root,'db'));assert.deepEqual(await invoke('fenced',{tracking:false,key:false,path:canonical,appURL:'http://127.0.0.1:5998'}),{ok:true,mode:'fenced'});assert.ok((await readdir(join(root,sidecars[0]))).includes('closed.json'));}));
+  test('missing master and disabled tracking cannot bypass corrupt, unfinished or empty persistent fence roots',async()=>{
+    for(const contents of ['invalid','pending','empty'])await fixture(async(root,_nonce,invoke)=>{const canonical=await realpath(join(root,'db')),normal=process.platform==='win32'?canonical.toLowerCase():canonical,id=createHash('sha256').update('reader-workbench:local-pglite-source:v1\0'+normal).digest('hex'),store=join(dirname(canonical),'.reader-local-freeze-'+id);await mkdir(store);if(contents!=='empty')await writeFile(join(store,contents==='pending'?'.pending-fixture':'intent.json'),contents==='pending'?'incomplete':'{"bad":');assert.deepEqual(await invoke('fenced',{tracking:false,key:false}),{ok:true,mode:'fenced'});assert.deepEqual(await readdir(join(root,'db')),[]);});
+  });
+  test('symlink/junction aliases cannot reach another path to evade the stable physical-source fence',async()=>fixture(async(root,_nonce,invoke)=>{const alias=join(root,'alias');await symlink(join(root,'db'),alias,process.platform==='win32'?'junction':'dir');assert.deepEqual(await invoke('invalid-path',{path:alias,tracking:false,key:false}),{ok:true,mode:'invalid-path'});assert.deepEqual(await readdir(join(root,'db')),[]);}));
+  test('worker stop clears its real timer, awaits the originally admitted tick and rejects restart',async()=>fixture(async(_root,_nonce,invoke)=>{assert.deepEqual(await invoke('worker'),{ok:true,mode:'worker'});}));
+  test('the local transaction capability ends with its callback and cannot be reused after commit',async()=>fixture(async(_root,_nonce,invoke)=>{assert.deepEqual(await invoke('transaction'),{ok:true,mode:'transaction'});}));
+  test('changing the local path after tracking starts cannot replace the bound physical source',async()=>fixture(async(_root,_nonce,invoke)=>{assert.deepEqual(await invoke('changed-path'),{ok:true,mode:'changed-path'});}));
+}

@@ -1,10 +1,12 @@
 import { getDigestItems, getTopicBySlug, getDigest } from "@/lib/data";
+import {withLocalFreezeHttp} from '@/lib/workbench/freeze-http';
 import { isValidDate } from "@/lib/dates";
 import { digestToMarkdown } from "@/lib/markdown";
 
 export const dynamic = "force-dynamic";
+export const GET=withLocalFreezeHttp(handleGET);
 
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   const url = new URL(req.url);
   const topicSlug = url.searchParams.get("topic") || "ai";
   const date = url.searchParams.get("date") || "";

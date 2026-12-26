@@ -1,0 +1,26 @@
+
+@media(min-width:1241px){
+.theme-dark{--sidebar-width:268px}
+.theme-dark main{padding-left:40px;padding-right:27px}
+.theme-dark .toolbar{padding-left:40px}
+.theme-dark .intro{height:100px}
+.theme-dark .intro h1{font-family:'SimSun','Noto Serif SC',serif;font-size:46px;font-weight:600}
+.theme-dark .metric strong{font-size:44px;font-weight:500}
+.theme-dark .main-grid{margin-left:-40px;margin-right:-27px}
+.theme-dark .news-panel{padding-left:43px;padding-right:26px}
+.theme-dark .status-panel{padding-left:37px}
+.theme-dark .news-item{min-height:110px;gap:22px}
+.theme-dark .rank{font-size:42px;width:43px}
+.theme-dark .account-panel{padding-top:21px;padding-bottom:22px}
+.theme-dark .account-heading{margin-bottom:20px}
+.theme-dark .account-heading h2{font-size:20px}
+.theme-dark .account-avatar{width:75px;height:75px;font-size:35px}
+.theme-dark .account-metric strong{font-size:32px;font-weight:500}
+.theme-dark .account-metric span{font-size:15px}
+.theme-dark .workflow{min-height:61px}
+.theme-dark .workflow-step{font-size:16px}
+.theme-light .intro{height:93px}
+.theme-light .metric strong{font-size:44px}
+}
+.theme-holo .sidebar{clip-path:inset(0 round 20px)}
+@media(max-width:520px){.theme-holo .sidebar{clip-path:inset(0 round 14px)}}

@@ -31,3 +31,21 @@ __pycache__/
 *.py[cod]
 .venv/
 .DS_Store
+
+# Workbench local state, owner material and private imports
+.next-*/
+qa/
+test-results/
+data/*
+!data/README.md
+*.token
+*.local.json
+*.rwbfp
+*.der
+*.spki
+*.p8
+*.sql
+*.tar
+config/release-trust/*
+!config/release-trust/.keep
+!config/release-trust/README.md

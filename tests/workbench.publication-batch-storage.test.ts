@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {createAgent} from '../src/lib/workbench/auth';
+import {previewBackup,restoreBackup} from '../src/lib/workbench/backup';
+import {WorkbenchError} from '../src/lib/workbench/errors';
+import {createRecord,deleteRecord,getCounts,getRecord,getRecordScanVersions,listRecords,scanRecords,updateRecord} from '../src/lib/workbench/records';
+import {searchWorkbench} from '../src/lib/workbench/workbench-search';
+import {getPublicationBatch,listPublicationBatches,startPublicationBatchRow} from '../src/lib/workbench/publication-batches';
+import type {Actor,RecordData} from '../src/lib/workbench/types';
+
+delete process.env.DATABASE_URL;
+process.env.LOCAL_PGLITE_PATH=mkdtempSync(join(tmpdir(),'reader-batch-storage-'));
+process.env.WB_MASTER_KEY=randomBytes(32).toString('hex');
+const owner:Actor={id:'batch-owner',name:'Owner fixture',type:'owner',scopes:['*']};
+const agent:Actor={id:'batch-agent',name:'Agent fixture',type:'agent',scopes:['*','publicationBatches:read','publicationBatches:write']};
+const code=(expected:string)=>(error:unknown)=>error instanceof WorkbenchError&&error.code===expected;
+const body:RecordData={projectId:'batch-project',status:'prepared',rows:[{rowId:'row-1',variantId:'batch-variant',accountId:'batch-account',connectorId:'batch-connector',status:'prepared',taskId:'publication-not-created',snapshot:{title:'Fixture'}}]};
+
+test('publication batches are owner-only and cannot be created, edited or deleted through generic record operations',async(t)=>{
+  await createRecord('projects',{title:'Fixture project'},owner,{id:'batch-project'});
+  await createRecord('connectors',{name:'Fixture connector'},owner,{id:'batch-connector'});
+  await createRecord('accounts',{name:'Fixture account',platform:'wechat',connectorId:'batch-connector'},owner,{id:'batch-account'});
+  await createRecord('variants',{projectId:'batch-project',platform:'wechat'},owner,{id:'batch-variant'});
+  await assert.rejects(createRecord('publicationBatches',body,owner),code('publication_batch_required'));
+  await assert.rejects(createRecord('publicationBatches',body,agent,{allowPublicationBatchMutation:true}),code('owner_required'));
+  await assert.rejects(createAgent(owner,{name:'Unallowed fixture',scopes:['publicationBatches:read']}),code('invalid_agent'));
+  const batch=await createRecord('publicationBatches',{...body,_publicationBatchTrusted:false,_publicationBatchOwner:'wrong'},owner,{id:'batch-fixture',allowPublicationBatchMutation:true});
+  assert.equal(batch.data._publicationBatchTrusted,true);assert.equal(batch.data._publicationBatchOwner,owner.id);
+  await assert.rejects(getRecord('publicationBatches',batch.id,agent),code('owner_required'));
+  await assert.rejects(listRecords('publicationBatches',agent),code('owner_required'));
+  await assert.rejects(scanRecords('publicationBatches',agent,{limit:10,after:''}),code('owner_required'));
+  await assert.rejects(searchWorkbench(agent,{q:'batch',kind:'publicationBatches'}),code('owner_required'));
+  const search=await searchWorkbench(agent,{q:'batch-fixture'});assert.equal(search.items.some(item=>item.kind==='publicationBatches'),false);
+  assert.equal((await getCounts(agent)).publicationBatches,undefined);assert.equal((await getRecordScanVersions(agent)).publicationBatches,undefined);
+  await assert.rejects(updateRecord('publicationBatches',batch.id,{rows:[]},batch.revision,owner),code('publication_batch_required'));
+  await assert.rejects(deleteRecord('publicationBatches',batch.id,batch.revision,owner),code('publication_batch_required'));
+  await assert.rejects(updateRecord('publicationBatches',batch.id,{_publicationBatchOwner:'other'},batch.revision,owner,{allowPublicationBatchMutation:true}),code('publication_batch_untrusted'));
+  const updated=await updateRecord('publicationBatches',batch.id,{status:'viewed'},batch.revision,owner,{allowPublicationBatchMutation:true});assert.equal(updated.data.status,'viewed');
+  await t.test('ordinary backup restore disables batches and never recovers execution trust',async()=>{
+    const date='2026-10-01T00:00:00.000Z';
+    const record={id:'batch-restored',kind:'publicationBatches',data:{...body,_publicationBatchTrusted:true,_publicationBatchOwner:owner.id,autoExecute:true},revision:2,createdAt:date,updatedAt:date};
+    const backup={version:1,records:{publicationBatches:[record]}};
+    const preview=await previewBackup(owner,backup);assert.equal(preview.canRestore,true);assert.equal(preview.summary.publicationDisabled,1);
+    await restoreBackup(owner,{backup,previewHash:preview.previewHash});
+    const restored=await getRecord('publicationBatches','batch-restored',owner);assert.equal(restored.data._publicationBatchTrusted,undefined);assert.equal(restored.data._publicationBatchOwner,undefined);assert.equal(restored.data.executionDisabled,true);assert.equal(restored.data.status,'restored');
+    assert.equal((restored.data.rows as Array<RecordData>)[0].status,'restored');assert.equal((restored.data.rows as Array<RecordData>)[0].executionDisabled,true);
+    await assert.rejects(updateRecord('publicationBatches',restored.id,{status:'prepared'},restored.revision,owner,{allowPublicationBatchMutation:true}),code('publication_batch_untrusted'));
+    const visible=await getPublicationBatch(owner,restored.id);assert.equal(visible.batch.executionDisabled,true);assert.equal(visible.batch.rows[0].status,'restored');
+    assert.equal((await listPublicationBatches(owner,'batch-project')).batches.some(item=>item.id===restored.id),true);
+    await assert.rejects(startPublicationBatchRow(owner,restored.id,'row-1',{batchRevision:restored.revision,confirmed:true}),code('batch_not_executable'));
+  });
+  const state=globalThis as unknown as {readerEmbedded?:Promise<import('@electric-sql/pglite').PGlite>};await (await state.readerEmbedded)?.close();state.readerEmbedded=undefined;
+});

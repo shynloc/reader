@@ -1,0 +1,17 @@
+.wb-typography-controls{min-width:0;margin:18px 0;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--accent-wash)}
+.wb-typography-controls legend{padding:0 7px;color:var(--text);font-size:13px;font-weight:600}
+.wb-typography-controls>p{font-size:11px;line-height:1.8;margin:0 0 14px}
+.wb-typography-controls .wb-form-grid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+.wb-typography-controls input[type=range]{padding:0;min-height:30px;accent-color:var(--accent);cursor:pointer;border:0;background:transparent}
+.wb-typography-controls .wb-field{margin-bottom:4px}
+.wb-typography-controls>button{margin-top:12px}
+.wb-typography-controls :is(input,select,button):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.wb-wechat-presets{margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:10px}
+.wb-wechat-presets>p{font-size:12px;line-height:1.7}
+.wb-wechat-presets .wb-field{margin:12px 0}
+.wb-x-render{margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.wb-x-render-node figure{margin:12px 0}.wb-x-render-node img{display:block;max-width:100%;height:auto;border:1px solid var(--line)}
+.wb-app .wb-article-preview{min-width:0;padding:24px;border-radius:8px;background:#fff;color:#292929;line-height:1.8;overflow-wrap:anywhere}
+.wb-app .wb-article-preview :is(h1,h2,h3,h4,h5,h6,p,li,th,td,blockquote){color:#292929}
+.wb-app .wb-article-preview :is(pre,table){max-width:100%;overflow:auto}
+.wb-app .wb-article-preview img{max-width:100%;height:auto}

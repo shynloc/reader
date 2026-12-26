@@ -1,0 +1,24 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import React,{act} from 'react';
+import {JSDOM} from 'jsdom';
+import {createRequire} from 'node:module';
+
+test('unsaved article draft stays scoped to original owner through an in-flight save',async()=>{
+ const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'http://localhost/',pretendToBeVisual:true}),original=new Map<string,PropertyDescriptor|undefined>();
+ for(const [name,value]of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,FormData:dom.window.FormData,React,IS_REACT_ACT_ENVIRONMENT:true})){original.set(name,Object.getOwnPropertyDescriptor(globalThis,name));Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});}
+ Object.defineProperty(dom.window.HTMLDialogElement.prototype,'showModal',{value:function(this:HTMLDialogElement){this.setAttribute('open','');},configurable:true});Object.defineProperty(dom.window.HTMLDialogElement.prototype,'close',{value:function(this:HTMLDialogElement){this.removeAttribute('open');},configurable:true});dom.window.confirm=()=>true;
+ const req=createRequire(import.meta.url),{createRoot}=req('react-dom/client'),oldCss=req.extensions['.css'];req.extensions['.css']=()=>{};const {ArticleEditor}=req('../src/components/workbench/ArticleEditor.tsx'),oldFetch=globalThis.fetch;let finish:(response:Response)=>void=()=>{};let calls=0;
+ globalThis.fetch=async()=>{calls++;return new Promise<Response>(resolve=>{finish=resolve;});};let closes=0;const root=createRoot(dom.window.document.getElementById('root')!),item={id:'same-fixture-id',kind:'articles',revision:4,createdAt:'2025-01-01',updatedAt:'2025-01-01',data:{title:'Original',read:true}},props={item,refresh:async()=>{},notify:()=>{},onClose:()=>{closes++;},onSaved:()=>{}};
+ const render=async(owner:string)=>act(async()=>root.render(<ArticleEditor key={owner} {...props} ownerId={owner}/>));const title=()=>dom.window.document.querySelector('input[name="title"]') as HTMLInputElement;
+ try{
+  await render('owner-a');const setter=Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value')!.set!;await act(async()=>{setter.call(title(),'Private draft A');title().dispatchEvent(new dom.window.Event('input',{bubbles:true}));});
+  await render('owner-b');assert.equal(title().value,'Original');assert.doesNotMatch(dom.window.document.body.textContent!,/Private draft A/);
+  await render('owner-a');assert.equal(title().value,'Private draft A');assert.match(dom.window.document.body.textContent!,/已恢复/);
+  await act(async()=>dom.window.document.querySelector('form')!.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));assert.equal(calls,1);
+  await render('owner-b');assert.equal(title().value,'Original');await render('owner-a');assert.equal(title().value,'Private draft A');assert.equal(title().disabled,true);assert.match(dom.window.document.body.textContent!,/仍在等待结果/);await act(async()=>dom.window.document.querySelector('button[aria-label="关闭"]')!.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true})));assert.equal(closes,1);await render('owner-b');await render('owner-a');assert.equal(title().value,'Private draft A');assert.equal(title().disabled,true);
+  await act(async()=>{finish(new Response(JSON.stringify({item:{...item,revision:5,data:{...item.data,title:'Private draft A'}}}),{status:200}));await Promise.resolve();});assert.match(dom.window.document.body.textContent!,/保存已确认/);assert.equal(title().disabled,true);assert.equal(calls,1);
+  await act(async()=>dom.window.document.querySelector('button[aria-label="关闭"]')!.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true})));await render('owner-b');assert.equal(title().value,'Original');await render('owner-a');
+  await act(async()=>{setter.call(title(),'Retryable private draft');title().dispatchEvent(new dom.window.Event('input',{bubbles:true}));});await act(async()=>dom.window.document.querySelector('form')!.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));assert.equal(calls,2);await render('owner-b');await act(async()=>{finish(new Response(JSON.stringify({error:'修订冲突'}),{status:409}));await Promise.resolve();});await render('owner-a');assert.equal(title().value,'Retryable private draft');assert.equal(title().disabled,false);assert.match(dom.window.document.body.textContent!,/保存结果未确认/);await act(async()=>dom.window.document.querySelector('button[aria-label="关闭"]')!.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true})));
+ }finally{await act(async()=>root.unmount());globalThis.fetch=oldFetch;req.extensions['.css']=oldCss;dom.window.close();for(const [name,descriptor]of original)descriptor?Object.defineProperty(globalThis,name,descriptor):delete (globalThis as any)[name];}
+});

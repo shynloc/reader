@@ -1,0 +1,19 @@
+[Unit]
+Description=Reader workbench reviewed status-only maintenance runner
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I /usr/local/lib/reader-workbench/host_release_entry.py --serve
+ExecStopPost=/usr/bin/python3 -I /usr/local/lib/reader-workbench/host_release_entry.py --cleanup
+TimeoutStartSec=120
+TimeoutStopSec=60
+Restart=no
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

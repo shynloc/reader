@@ -1,0 +1,30 @@
+# Opt-in only for the independently restored standard Docker volumes.
+# Never point this at the old Reader PostgreSQL volume or a custom mount whose
+# underlying filesystem is not restored automatically by Docker at startup.
+services:
+  postgres:
+    image: ${READER_OFFLINE_PG_IMAGE:?A pinned PostgreSQL image is required}
+  migrate:
+    image: ${READER_OFFLINE_APP_IMAGE:?A pinned workbench image is required}
+  web:
+    image: ${READER_OFFLINE_APP_IMAGE:?A pinned workbench image is required}
+    restart: unless-stopped
+    environment:
+      WB_WORKER_DISABLED: "1"
+    networks: [reader_net, reader_ingress]
+
+volumes:
+  reader_pg:
+    external: true
+    name: ${READER_OFFLINE_PG_VOLUME:?A new independent PostgreSQL volume is required}
+  reader_media:
+    external: true
+    name: ${READER_OFFLINE_MEDIA_VOLUME:?A new independent media volume is required}
+
+networks:
+  reader_net:
+    external: true
+    name: ${READER_OFFLINE_NETWORK:?A new independent Docker network is required}
+  reader_ingress:
+    external: true
+    name: ${READER_OFFLINE_INGRESS:?A new independent web ingress network is required}

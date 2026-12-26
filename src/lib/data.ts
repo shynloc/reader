@@ -10,9 +10,9 @@ export async function listTopics(enabledOnly = true): Promise<Topic[]> {
   return res.rows;
 }
 
-export async function getTopicBySlug(slug: string): Promise<Topic | null> {
+export async function getTopicBySlug(slug: string,includeArchived=false): Promise<Topic | null> {
   const res = await query<Topic>(
-    `SELECT * FROM topics WHERE slug = $1 AND deleted_at IS NULL`,
+    `SELECT * FROM topics WHERE slug = $1 ${includeArchived?'':'AND deleted_at IS NULL'}`,
     [slug]
   );
   return res.rows[0] || null;
@@ -51,16 +51,17 @@ export async function getLatestDigestDate(topicId?: number): Promise<string | nu
   return res.rows[0]?.digest_date ?? null;
 }
 
-export async function listDigestDates(limit = 30): Promise<string[]> {
+export async function listDigestDates(limit = 30, before?: string): Promise<string[]> {
+  const maximum = Math.min(3661, Math.max(1, Math.trunc(limit) || 30));
   const res = await query<{ digest_date: string }>(
-    `SELECT DISTINCT digest_date::text AS digest_date FROM digests WHERE status = 'ready' ORDER BY digest_date DESC LIMIT $1`,
-    [limit]
+    `SELECT DISTINCT digest_date::text AS digest_date FROM digests WHERE status = 'ready' AND ($2::date IS NULL OR digest_date < $2::date) ORDER BY digest_date DESC LIMIT $1`,
+    [maximum, before || null]
   );
   return res.rows.map((r) => r.digest_date);
 }
 
 export async function loadDigestBundle(topicSlug: string, digestDate: string) {
-  const topic = await getTopicBySlug(topicSlug);
+  const topic = await getTopicBySlug(topicSlug,true);
   if (!topic) return null;
   const digest = await getDigest(topic.id, digestDate);
   if (!digest) return { topic, digest: null, items: [] as DigestItem[] };
@@ -149,10 +150,10 @@ export async function getPublicStatus() {
       finished_at: string | null;
       message: string;
     }>(
-      `SELECT status, started_at::text, finished_at::text, message
+      `SELECT status, started_at::text, finished_at::text
        FROM generation_runs ORDER BY started_at DESC LIMIT 5`
     );
-    runs = runRes.rows;
+    runs = runRes.rows.map(row=>({status:['running','ok','failed','success','completed','ready','paused','blocked','cancelled'].includes(row.status)?row.status:'unknown',started_at:row.started_at,finished_at:row.finished_at,message:''}));
   } catch {
     runs = [];
   }

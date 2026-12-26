@@ -1,0 +1,41 @@
+precision highp float;
+attribute vec3 aTarget;
+attribute vec3 aMeta;
+uniform float uTime,uMorph,uRatio,uIntensity,uDensity;
+uniform vec2 uResolution,uPointer;
+uniform vec3 uCursor;
+uniform vec4 uWarp,uImpulse;
+varying float vOpacity,vShade,vGlint;
+void main(){
+  float m=uMorph*uMorph*(3.-2.*uMorph);
+  vec3 p=mix(position,aTarget,m);
+  float tick=uTime*.16;
+  // Coherent flow never stops at a target shape; each morph gets a new field.
+  float t=uTime*uWarp.w*.38+uWarp.z;
+  vec3 q=p*uWarp.x;
+  vec3 flow=vec3(sin(q.y+t)-cos(q.z-t*.71),sin(q.z+t*.83)-cos(q.x+t),sin(q.x-t*.64)-cos(q.y+t*.76));
+  p+=flow*uWarp.y;
+  p+=vec3(sin(p.y*4.+tick+aMeta.x*6.28),cos(p.x*3.-tick+aMeta.y*6.28),sin(p.z*4.+tick))*.032;
+  float turn=sin(uTime*.065)*.31;
+  p.xz=mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*p.xz;
+  float tilt=.19+sin(uTime*.052)*.13;
+  p.xy=mat2(cos(tilt),-sin(tilt),sin(tilt),cos(tilt))*p.xy;
+  float perspective=2.8/(2.8-p.z*.38);
+  vec2 screen=vec2(p.x*1.55,p.y*.91)*perspective;
+  screen.x/=uResolution.x/uResolution.y;
+  screen+=vec2(.13,.18)+uPointer*.065;
+  vec2 aspect=vec2(uResolution.x/uResolution.y,1.);
+  vec2 delta=(screen-uCursor.xy)*aspect;
+  float distanceToPointer=length(delta);
+  vec2 direction=delta/max(distanceToPointer,.025);
+  screen+=(direction+vec2(-direction.y,direction.x)*.32)/aspect*exp(-distanceToPointer*distanceToPointer*24.)*.034*uCursor.z;
+  vec2 hit=(screen-uImpulse.xy)*aspect;
+  float hitDistance=length(hit),age=uImpulse.z;
+  float wave=exp(-pow((hitDistance-age*.65)*12.,2.))*exp(-age*2.)*step(0.,age)*step(age,2.5);
+  screen+=hit/max(hitDistance,.025)/aspect*wave*.065*uImpulse.w;
+  gl_Position=vec4(screen,0.,1.);
+  gl_PointSize=(1.8+4.1*aMeta.z)*uRatio*perspective*min(uResolution.y/950.,1.2);
+  vShade=aMeta.y;vGlint=step(.955,aMeta.z);
+  float depth=.48+.52*smoothstep(-1.,1.,p.z);
+  vOpacity=(.65+.35*aMeta.z)*depth*uIntensity;
+}

@@ -1,0 +1,52 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdirSync,mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import React,{act} from 'react';
+import {JSDOM} from 'jsdom';
+import {createRequire} from 'node:module';
+import {GET,POST} from '../src/app/api/workbench/[...path]/route';
+import {setupOwner,requireActor} from '../src/lib/workbench/auth';
+import {createRecord,getRecord,updateRecord} from '../src/lib/workbench/records';
+import {preparePublicationBatch} from '../src/lib/workbench/publication-batches';
+import {paintWechatPreview} from './helpers/wechat-preview-dom';
+
+const requireModule=createRequire(import.meta.url),oldCss=requireModule.extensions['.css'];requireModule.extensions['.css']=()=>{};
+const {PublishPage}=requireModule('../src/components/workbench/PublishPage.tsx');requireModule.extensions['.css']=oldCss;
+mkdirSync(join(process.cwd(),'var'),{recursive:true});process.env.LOCAL_PGLITE_PATH=mkdtempSync(join(process.cwd(),'var','batch-e2e-test-'));process.env.WB_MASTER_KEY=randomBytes(32).toString('hex');Object.assign(process.env,{NODE_ENV:'test',APP_URL:'http://127.0.0.1:4177'});
+
+test('UI prepares and explicitly starts two isolated manual tasks through the real owner routes',async()=>{
+ const origin='http://127.0.0.1:4177';const setup=await setupOwner(new Request(origin+'/api/workbench/auth/setup',{method:'POST',headers:{origin}}),{email:'batch-e2e@example.test',name:'Fixture',password:'Only fixture password 2026!'}),cookie=setup.cookie.split(';')[0],owner=await requireActor(new Request(origin+'/api/workbench/bootstrap',{headers:{cookie}}));
+ const project=await createRecord('projects',{title:'隔离项目'},owner),a1=await createRecord('accounts',{name:'隔离公众号',platform:'wechat'},owner),a2=await createRecord('accounts',{name:'隔离博客',platform:'wordpress'},owner),a3=await createRecord('accounts',{name:'隔离 X',platform:'x'},owner),v1=await createRecord('variants',{projectId:project.id,platform:'wechat',title:'隔离稿一',body:'原始内容一'},owner),v2=await createRecord('variants',{projectId:project.id,platform:'wordpress',title:'隔离稿二',body:'原始内容二'},owner),v3=await createRecord('variants',{projectId:project.id,platform:'x_article',title:'隔离稿三',body:'原始内容三'},owner);
+ const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:origin}),old={window:globalThis.window,document:globalThis.document,navigator:globalThis.navigator,sessionStorage:globalThis.sessionStorage,fetch:globalThis.fetch,React:(globalThis as any).React};
+ for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,sessionStorage:dom.window.sessionStorage,React}))Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
+ (dom.window.HTMLDialogElement.prototype as any).showModal=function(){this.setAttribute('open','');};(dom.window.HTMLDialogElement.prototype as any).close=function(){this.removeAttribute('open');};(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+ const requests:string[]=[],pending=new Set<Promise<Response>>();globalThis.fetch=(input,init={})=>{const target=new URL(String(input),origin);assert.equal(target.origin,origin);assert.ok(target.pathname.startsWith('/api/workbench/publication-batches')||target.pathname.startsWith('/api/workbench/records/tasks/'));requests.push((init.method||'GET')+' '+target.pathname);const headers=new Headers(init.headers);headers.set('cookie',cookie);headers.set('origin',origin);const req=new Request(target,{method:init.method||'GET',headers,body:init.body}),path=target.pathname.slice('/api/workbench/'.length).split('/').map(decodeURIComponent),promise=(init.method||'GET')==='GET'?GET(req,{params:Promise.resolve({path})}):POST(req,{params:Promise.resolve({path})});pending.add(promise);void promise.then(()=>pending.delete(promise),()=>pending.delete(promise));return promise;};
+ const {createRoot}=requireModule('react-dom/client');const root=createRoot(dom.window.document.getElementById('root')!);const props={store:{projects:[project],variants:[v1,v2,v3],accounts:[a1,a2,a3],connectors:[]},refresh:async()=>{},notify:()=>{},navigate:()=>{},ownerId:owner.id};
+ const button=(label:string)=>{const found=Array.from(dom.window.document.querySelectorAll('button')).find(e=>e.textContent?.trim()===label);assert.ok(found,label);return found;};
+ const settle=async()=>{for(let i=0;i<2;i++)await act(async()=>{if(pending.size)await Promise.allSettled([...pending]);await new Promise(resolve=>setTimeout(resolve,100));});};
+ const click=async(el:Element)=>{await act(async()=>{el.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true}));await Promise.resolve();});await settle();};
+ const select=async(label:string,value:string)=>{const el=dom.window.document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);assert.ok(el,label);await act(async()=>{Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype,'value')!.set!.call(el,value);el.dispatchEvent(new dom.window.Event('change',{bubbles:true}));await Promise.resolve();});await settle();};
+ const waitFor=async(check:()=>boolean,diagnostic:()=>string=()=> '等待隔离路由响应超时')=>{const end=Date.now()+30000;while(!check()&&Date.now()<end)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,40));});assert.ok(check(),diagnostic());};
+ try{
+  await act(async()=>root.render(<PublishPage {...props}/>));await click(button('批次分发'));await select('批次创作项目',project.id);
+  for(const [index,variant,account] of [[1,v1,a1],[2,v2,a2]] as const){await click(button('添加分发项目'));await select(`第 ${index} 项平台稿件`,variant.id);await select(`第 ${index} 项目标账号`,account.id);}
+  await click(button('准备批次'));assert.equal(requests.filter(v=>v.includes('/start')).length,0);await waitFor(()=>{const items=Array.from(dom.window.document.querySelectorAll<HTMLInputElement>('input[aria-label^="选择冻结项目"]'));return items.length===2&&items.every(item=>!item.disabled);});
+  const labels=Array.from(dom.window.document.querySelectorAll<HTMLInputElement>('input[aria-label^="选择冻结项目"]'));assert.equal(labels.length,2);for(const item of labels)await click(item);await click(button('确认启动所选 2 项'));assert.equal(requests.filter(v=>v.includes('/start')).length,0);
+  const dialog=dom.window.document.querySelector('dialog')!;await waitFor(()=>!!dialog.querySelector<HTMLIFrameElement>('iframe[title="公众号冻结 HTML 预览"]')?.srcdoc,()=> '公众号预览 iframe 未生成');
+  // JSDOM does not render srcDoc: complete only the isolated fixture preview, then wait for the real readiness checks.
+  await act(async()=>{paintWechatPreview(dom.window.document,dom.window as unknown as Window);await new Promise(resolve=>setTimeout(resolve,20));});
+  const confirm=dialog.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+  await waitFor(()=>!confirm.disabled,()=> `公众号预览尚未就绪：${dialog.querySelector('[aria-label="公众号冻结格式核对"] [role=status]')?.textContent||'无状态'}`);
+  await click(confirm);await waitFor(()=>!button('确认启动 2 项').disabled,()=> '确认已勾选，但批次启动按钮仍禁用');assert.equal(requests.filter(v=>v.includes('/start')).length,0);await click(button('确认启动 2 项'));
+  await waitFor(()=>requests.filter(v=>v.includes('/start')).length===2&&Array.from(dom.window.document.querySelectorAll('[aria-label^="冻结项目"]')).every(el=>el.textContent!.includes('人工待办')),()=>`启动请求数：${requests.filter(v=>v.includes('/start')).length}；冻结项目：${Array.from(dom.window.document.querySelectorAll('[aria-label^="冻结项目"]')).map(el=>el.textContent).join(' | ')}`);assert.equal(requests.filter(v=>v.includes('/start')).length,2);const rows=Array.from(dom.window.document.querySelectorAll('[aria-label^="冻结项目"]'));assert.equal(rows.length,2);for(const row of rows)assert.match(row.textContent!,/人工待办/);
+  const ids=Array.from(dom.window.document.querySelectorAll('[aria-label^="冻结项目"]')).map(el=>el.textContent!.match(/publication-[a-f0-9]{64}/)?.[0]);assert.equal(ids.length,2);for(const id of ids){assert.ok(id);const task=await getRecord('tasks',id,owner);assert.equal(task.data.status,'manual');assert.equal(task.data.action,'manual');}
+  const view=rows[0].querySelector('button');assert.ok(view);await click(view);await waitFor(()=>dom.window.document.body.textContent!.includes('分发记录')&&dom.window.document.body.textContent!.includes(ids[0]!));assert.ok(requests.some(v=>v==='GET /api/workbench/records/tasks/'+ids[0]));
+  const stranded=(await preparePublicationBatch(owner,{projectId:project.id,idempotencyKey:'e2e-stranded-batch',rows:[{variantId:v3.id,revision:v3.revision,accountId:a3.id,action:'manual'},{variantId:v2.id,revision:v2.revision,accountId:a2.id,action:'manual'}]})).batch;
+  const stored=await getRecord('publicationBatches',stranded.id,owner);await updateRecord('publicationBatches',stored.id,{rows:stored.data.rows.map((row:any,index:number)=>index===0?{...row,status:'starting'}:row)},stored.revision,owner,{allowPublicationBatchMutation:true});
+  await click(button('批次分发'));await select('批次创作项目',project.id);await waitFor(()=>!!dom.window.document.querySelector(`[data-batch-id="${stranded.id}"]`));await click(dom.window.document.querySelector(`[data-batch-id="${stranded.id}"]`)!);await waitFor(()=>!!Array.from(dom.window.document.querySelectorAll('button')).find(el=>el.textContent?.trim()==='核对该项状态'));
+  await click(button('核对该项状态'));assert.match(dom.window.document.querySelector('dialog')!.textContent!,/原请求仍可能在运行/);await click(dom.window.document.querySelector('dialog input[type=checkbox]')!);await click(button('核对并解除等待'));await waitFor(()=>dom.window.document.querySelector('[aria-label="冻结项目 1"]')?.textContent?.includes('结果待核验')===true);
+  await assert.rejects(()=>getRecord('tasks',stranded.rows[0].taskId,owner),(error:any)=>error.status===404);assert.equal(requests.filter(v=>v.includes('/reconcile')).length,1);assert.equal(requests.filter(v=>v.includes('/start')).length,2);
+ }finally{while(pending.size)await act(async()=>{await Promise.allSettled([...pending]);await new Promise(resolve=>setTimeout(resolve,20));});await act(async()=>{await new Promise(resolve=>setTimeout(resolve,50));root.unmount();});dom.window.close();for(const [key,value] of Object.entries(old))Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});delete (globalThis as any).IS_REACT_ACT_ENVIRONMENT;const state=globalThis as unknown as {readerEmbedded?:Promise<import('@electric-sql/pglite').PGlite>};if(state.readerEmbedded)await(await state.readerEmbedded).close();delete state.readerEmbedded;}
+});

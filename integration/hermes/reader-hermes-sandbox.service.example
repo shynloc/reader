@@ -1,0 +1,59 @@
+# Deployment template only. Do not install or start until the rootfs,
+# relay, credentials, identities and independent attestation are complete.
+# Replace all @...@ placeholders as part of a separately approved release.
+[Unit]
+Description=Reader Hermes isolated workflow %i
+
+[Service]
+Type=exec
+User=@SANDBOX_USER@
+Group=@SANDBOX_GROUP@
+RootDirectory=@APPROVED_IMMUTABLE_ROOTFS@
+WorkingDirectory=/opt/reader-workbench/integration/hermes
+ExecStart=/opt/reader-workbench/integration/hermes/sandbox_guest.py --role %i --config /run/reader/config.json --run-context /run/reader/context.json
+KillMode=control-group
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateNetwork=yes
+PrivateUsers=no
+ProtectProc=invisible
+ProcSubset=pid
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+RemoveIPC=yes
+# The rootfs must not expose host IPC sockets or privileged runtime sockets.
+# Bind only an approved dedicated relay socket and explicitly scoped state.
+BindReadOnlyPaths=@APPROVED_RELAY_SOCKET@:/run/reader/relay.sock
+BindReadOnlyPaths=@TRUSTED_HOST_SANDBOX_MONITOR_SOCKET@:/run/reader/sandbox-attestation.sock
+BindReadOnlyPaths=@APPROVED_RUN_CONFIG@:/run/reader/config.json
+BindReadOnlyPaths=@TRUSTED_CURRENT_EXECUTION_CONTEXT@:/run/reader/context.json
+BindReadOnlyPaths=@APPROVED_PRIVATE_BRIDGE_CONFIG@:/run/reader/bridge-config.json
+# The guest receives only a non-secret placeholder; the relay injects the
+# real credential outside the sandbox. Never mount real credentials here.
+BindReadOnlyPaths=@PLACEHOLDER_TOKEN_FILE@:/run/reader/hermes.token
+BindPaths=@APPROVED_PRIVATE_STATE_DIRECTORY@:/var/lib/reader-hermes
+# Approved Reader scripts are available only at this fixed read-only path; the
+# two guest paths below are sandbox wrappers. Original cron is untouched.
+BindReadOnlyPaths=@APPROVED_READER_SCRIPTS_DIR@:/opt/reader-runtime/scripts
+BindReadOnlyPaths=@APPROVED_READER_SOURCES_FILE@:/opt/reader/docs/sources.json
+BindReadOnlyPaths=@APPROVED_SANDBOX_COLLECTOR@:/opt/reader/scripts/collect_feeds.py
+BindReadOnlyPaths=@APPROVED_SANDBOX_MIMO_SEARCH@:/opt/reader/scripts/mimo_web_search.py
+BindPaths=@SANDBOX_READER_VAR_DIR@:/opt/reader/var
+# This template does not itself provide a host sandbox monitor. Without an
+# independently trusted monitor that implements the capability protocol, the
+# adapter remains blocked.

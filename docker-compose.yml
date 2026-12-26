@@ -20,7 +20,7 @@ services:
     restart: "no"
     environment:
       DATABASE_URL: postgres://reader:${POSTGRES_PASSWORD}@postgres:5432/reader
-    command: ["node", "scripts/migrate.mjs"]
+    command: ["node", "scripts/migrate-deployment.mjs"]
     depends_on:
       postgres: { condition: service_healthy }
     networks: [reader_net]
@@ -33,6 +33,15 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN is required}
       APP_URL: ${APP_URL:-http://127.0.0.1:5588}
       TZ: Asia/Shanghai
+      WB_MASTER_KEY: ${WB_MASTER_KEY:?WB_MASTER_KEY is required}
+      # A SHA-256 digest of the out-of-band owner setup code (not the code itself).
+      WB_OWNER_SETUP_CODE_SHA256: ${WB_OWNER_SETUP_CODE_SHA256:-}
+      # Legacy setting retained for compatibility with existing deployments.
+      WB_SETUP_TOKEN: ${WB_SETUP_TOKEN:-}
+      WB_MEDIA_DIR: /app/var/media
+      # Set to 1 for a staged rollout before enabling scheduled work.
+      WB_WORKER_DISABLED: ${WB_WORKER_DISABLED:-1}
+      WB_PUBLICATION_WORKER_DISABLED: ${WB_PUBLICATION_WORKER_DISABLED:-1}
       NOTIFY_WEBHOOK_URL: ${NOTIFY_WEBHOOK_URL:-}
       NOTIFY_EMAIL_TO: ${NOTIFY_EMAIL_TO:-}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -41,6 +50,8 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+    volumes:
+      - reader_media:/app/var/media
     ports:
       - "127.0.0.1:${APP_PORT:-5588}:3000"
     healthcheck:
@@ -62,6 +73,7 @@ services:
 
 volumes:
   reader_pg:
+  reader_media:
 
 networks:
   reader_net:

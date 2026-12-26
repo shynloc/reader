@@ -1,0 +1,7 @@
+export type ArticleCollectionSource={type:'rss'|'reader'|'agent'|'search'|'owner';sourceId?:string;name?:string;readingTopic?:string;topicSlug?:string;businessDate?:string};
+type Article={data:Record<string,any>;collectionOrigins?:ArticleCollectionSource[]};
+const text=(value:unknown)=>typeof value==='string'?value:'';
+export function articleReadingTopics(article:Article):string[]{return [...new Set([text(article.data.readingTopic||article.data.topic||article.data.category),...(article.collectionOrigins||[]).map(source=>source.readingTopic||source.topicSlug||'')].filter(Boolean))];}
+export function articleSourceLabels(article:Article,sources:Array<{id:string;data:Record<string,any>}>):string[]{return [...new Set([text(article.data.source)||text(sources.find(source=>source.id===article.data.sourceId)?.data.name),...(article.collectionOrigins||[]).map(origin=>text(sources.find(source=>origin.sourceId&&source.id===origin.sourceId)?.data.name)||origin.name||'')].filter(Boolean))];}
+export function articleSourceIds(article:Article):string[]{return [...new Set([text(article.data.sourceId),...(article.collectionOrigins||[]).filter(source=>source.type==='rss').map(source=>source.sourceId||'')].filter(Boolean))];}
+export function articleHasSourceType(article:Article,type:'rss'|'reader'){return article.data.sourceType===type||type==='reader'&&article.data.origin==='reader'||type==='rss'&&!!article.data.sourceId||(article.collectionOrigins||[]).some(source=>source.type===type);}

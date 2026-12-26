@@ -1,0 +1,15 @@
+# Candidate only. Fill placeholders; no service is installed or enabled.
+[Unit]
+Description=Reader Hermes scheduler launcher
+
+[Service]
+Type=exec
+User=root
+Group=root
+RuntimeDirectory=reader-hermes
+RuntimeDirectoryMode=0755
+ExecStart=@HOST_PYTHON@ @APPROVED_BRIDGE_DIR@/sandbox_scheduler_launcher.py --policy @ROOT_CONTROLLED_LAUNCHER_POLICY@
+NoNewPrivileges=yes
+UMask=0077
+Restart=no
+KillMode=control-group

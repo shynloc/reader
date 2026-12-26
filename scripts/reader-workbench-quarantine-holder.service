@@ -1,0 +1,18 @@
+[Unit]
+Description=Reader reviewed host quarantine holder (not a production gate)
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I /usr/local/lib/reader-workbench/host_quarantine_entry.py --hold
+ExecStopPost=/usr/bin/python3 -I /usr/local/lib/reader-workbench/host_quarantine_entry.py --stop-runner
+TimeoutStopSec=60
+Restart=no
+NoNewPrivileges=true
+
+# Deliberately no Install section. Enabling, automatic startup, recovery and
+# release of a maintenance window require a separately reviewed design.

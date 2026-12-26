@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
 import { listDigestDates, listTopics } from "@/lib/data";
+import {dailyReaderHref} from '@/lib/reader-links';
+import {withLocalFreezeLoader} from '@/lib/workbench/freeze-http';
 
 export const dynamic = "force-dynamic";
+export default withLocalFreezeLoader(HistoryPage,()=><><SiteHeader active="history"/><main><section className="paper empty" role="status"><h1>数据源维护中</h1><p>当前数据源暂时不可用，请稍后重试。</p></section></main></>);
 
-export default async function HistoryPage() {
+async function HistoryPage() {
   const dates = await listDigestDates(60);
   const topics = await listTopics(true);
   const topic = topics[0];
@@ -29,7 +32,7 @@ export default async function HistoryPage() {
                 <Link
                   key={d}
                   className="nav-tab"
-                  href={topic ? `/?topic=${topic.slug}&date=${d}` : `/?date=${d}`}
+                  href={dailyReaderHref(topic?.slug,d)}
                 >
                   {d}
                 </Link>

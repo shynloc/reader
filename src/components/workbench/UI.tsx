@@ -1,0 +1,7 @@
+'use client';
+import { useEffect, useRef } from 'react';
+export function Panel({ title, action, children, className = '' }: { title?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) { return <section className={'wb-panel glass '+className}>{title&&<header className="wb-panel-head"><h2>{title}</h2>{action}</header>}{children}</section>; }
+export function Empty({ title, children }: {title:string;children?:React.ReactNode}) {return <div className="wb-empty"><h3>{title}</h3>{children&&<p>{children}</p>}</div>;}
+export function Field({label,children}: {label:string;children:React.ReactNode}) {return <label className="wb-field"><span>{label}</span>{children}</label>;}
+export function Modal({title,onClose,children,className='',lockClose=false}: {title:string;onClose:()=>void;children:React.ReactNode;className?:string;lockClose?:boolean}) {const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);return <dialog ref={ref} className={'wb-dialog '+className} aria-label={title} onCancel={event=>{if(lockClose)event.preventDefault();}} onClose={()=>{if(!lockClose)onClose();}}><header><h2>{title}</h2><button type="button" className="icon-button" aria-label="关闭" disabled={lockClose} onClick={onClose}>×</button></header>{children}</dialog>;}
+export function Tag({children,tone=''}:{children:React.ReactNode;tone?:string}) {return <span className={'wb-tag '+tone}>{children}</span>;}

@@ -1,0 +1,8 @@
+/* Independent, ephemeral signer for the isolated synthetic image fixture only.
+ * It receives no production secrets and exits after one proof. */
+const crypto=require('node:crypto');
+const auth=require('/app/release/src/lib/workbench/production-host-attestation.js');
+const check=x=>{if(!x)throw Error('synthetic_signer_refused');};
+(async()=>{const keys=crypto.generateKeyPairSync('ed25519'),publicKey=keys.publicKey.export({type:'spki',format:'der'});console.log(JSON.stringify({ready:true,publicKey:publicKey.toString('base64')}));let size=0,parts=[];for await(const x of process.stdin){size+=x.length;check(size<=131072);parts.push(x);}check(size>0);const raw=Buffer.concat(parts);let input;try{input=JSON.parse(raw.toString('utf8'));}finally{raw.fill(0);for(const p of parts)p.fill(0);}
+  const {profile,unsigned,expectedProfileSha256}=input;check(profile&&unsigned&&profile.profileId==='synthetic-v2-image'&&profile.keyId==='synthetic-ed25519'&&/^synthetic-daemon-[a-f0-9]{24}$/.test(profile.daemonId)&&profile.composeProject==='synthetic-reader'&&profile.webRunning===false&&profile.runnerRootReadOnly===true&&profile.runnerDockerSocketMounted===false);const profileSha256=auth.productionHostProfileFingerprint(profile);check(/^[a-f0-9]{64}$/.test(expectedProfileSha256)&&profileSha256===expectedProfileSha256&&unsigned.profileSha256===expectedProfileSha256);const signingBytes=auth.productionHostAttestationSigningBytes(unsigned);console.log(JSON.stringify({ok:true,profileSha256,signature:crypto.sign(null,signingBytes,keys.privateKey).toString('base64url')}));
+})().catch(()=>{console.log(JSON.stringify({ok:false,code:'synthetic_signer_refused'}));process.exitCode=1;});

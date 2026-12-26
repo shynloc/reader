@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { MustReadItem } from "@/lib/data";
 import { heatFromEngagement, engagementParts } from "@/lib/heat";
+import {dailyReaderHref} from '@/lib/reader-links';
 
 export function MustRead({ items, date }: { items: MustReadItem[]; date: string }) {
   if (!items.length) return null;
@@ -40,7 +41,7 @@ export function MustRead({ items, date }: { items: MustReadItem[]; date: string 
                 </div>
                 <Link
                   className="must-read-title"
-                  href={`/?topic=${item.topic_slug}&date=${date}#item-${item.id}`}
+                  href={dailyReaderHref(item.topic_slug,date,item.id)}
                 >
                   {item.title}
                 </Link>
@@ -54,7 +55,7 @@ export function MustRead({ items, date }: { items: MustReadItem[]; date: string 
                       原文 →
                     </a>
                   )}
-                  <Link href={`/?topic=${item.topic_slug}&date=${date}`}>
+                  <Link href={dailyReaderHref(item.topic_slug,date)}>
                     主题报 →
                   </Link>
                 </div>

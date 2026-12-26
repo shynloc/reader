@@ -1,6 +1,9 @@
 import { query } from "@/lib/db";
+import {withLocalFreezeHttp} from '@/lib/workbench/freeze-http';
+import {dailyReaderHref} from '@/lib/reader-links';
 
 export const dynamic = "force-dynamic";
+export const GET=withLocalFreezeHttp(handleGET);
 
 function escapeXml(s: string) {
   return s
@@ -11,7 +14,7 @@ function escapeXml(s: string) {
     .replace(/'/g, "&apos;");
 }
 
-export async function GET() {
+async function handleGET() {
   const base = process.env.APP_URL || "https://reader.jintao.co.uk";
 
   // One query: latest ready digest per enabled topic + first 8 item titles
@@ -45,7 +48,7 @@ export async function GET() {
        WHERE digest_id = $1 ORDER BY sort_order, id LIMIT 8`,
       [d.digest_id]
     );
-    const link = `${base}/?topic=${d.topic_slug}&date=${d.digest_date}`;
+    const link = base.replace(/\/$/,'')+dailyReaderHref(d.topic_slug,d.digest_date);
     const title = `${d.topic_name} · ${d.digest_date} · ${d.headline || "日报"}`;
     const descParts = [
       d.overview || "",
@@ -65,7 +68,7 @@ export async function GET() {
 <rss version="2.0">
 <channel>
   <title>朝夕读报</title>
-  <link>${escapeXml(base)}</link>
+  <link>${escapeXml(base.replace(/\/$/,'')+'/daily')}</link>
   <description>多主题 AI 情报日报 · 热度与质选</description>
   <language>zh-CN</language>
   <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>

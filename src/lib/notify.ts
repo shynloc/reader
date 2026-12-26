@@ -1,4 +1,5 @@
 import { digestToMarkdown } from "./markdown";
+import {dailyReaderHref} from './reader-links';
 import type { Digest, DigestItem, Topic } from "./types";
 
 type NotifyPayload = {
@@ -10,7 +11,7 @@ type NotifyPayload = {
 
 export async function notifyDigestCreated(payload: NotifyPayload) {
   const base = process.env.APP_URL || "https://reader.jintao.co.uk";
-  const link = `${base}/?topic=${payload.topic.slug}&date=${payload.date}`;
+  const link = base.replace(/\/+$/,'')+dailyReaderHref(payload.topic.slug,payload.date);
   const title = `【朝夕读报】${payload.topic.name} · ${payload.date}`;
   const md = digestToMarkdown(
     payload.topic,

@@ -1,4 +1,5 @@
 import { formatShanghaiDateTime } from "@/lib/dates";
+import type {PublicSchedulerHealth} from '@/lib/schedulerMeta';
 
 export type PublicStatus = {
   timezone: string;
@@ -20,12 +21,7 @@ export type PublicStatus = {
     finished_at: string | null;
     message: string;
   }>;
-  scheduler?: {
-    remaining_days: number;
-    urgent: boolean;
-    expired: boolean;
-    status: string;
-  };
+  scheduler?: PublicSchedulerHealth;
 };
 
 export function StatusStrip({ status }: { status: PublicStatus }) {
@@ -40,21 +36,17 @@ export function StatusStrip({ status }: { status: PublicStatus }) {
   if (status.any_today_ready) {
     line += " · 今日已有日报";
   } else {
-    line += " · 今日尚未齐套";
+    line += " · 今日尚无日报产出记录";
   }
   if (missingToday.length) {
-    line += ` · 待更：${missingToday.map((t) => t.name).join("、")}`;
+    line += ` · 今日无产出记录：${missingToday.map((t) => t.name).join("、")}`;
   }
   if (lastRun && lastRun.status === "failed") {
-    line += ` · 最近任务失败：${lastRun.message || "见管理页"}`;
+    line += " · 最近生成任务记录为失败";
   } else if (lastRun && lastRun.status === "running") {
-    line += " · 正在生成中…";
+    line += " · 最近任务记录为生成中（当前进度待核验）";
   }
-  if (status.scheduler?.expired) {
-    line += " · ⚠ 定时任务或已过期，请续期";
-  } else if (status.scheduler?.urgent) {
-    line += ` · 定时约剩 ${status.scheduler.remaining_days} 天，请准备续期`;
-  }
+  line += ' · '+(status.scheduler?.label||'调度状态待核验');
 
   return (
     <div className="meta-strip status-strip">

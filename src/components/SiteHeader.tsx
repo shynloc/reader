@@ -10,7 +10,7 @@ export function SiteHeader({ active = "today" }: Props) {
       <div className="brand">朝夕读报</div>
       <div className="brand-sub">READER · JINTAO.CO.UK · DAILY CLIPPING BOARD</div>
       <nav className="nav-row" aria-label="主导航">
-        <Link className={`nav-tab ${active === "today" ? "active" : ""}`} href="/">
+        <Link className={`nav-tab ${active === "today" ? "active" : ""}`} href="/daily">
           今日
         </Link>
         <Link className={`nav-tab ${active === "history" ? "active" : ""}`} href="/history">

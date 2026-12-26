@@ -1,10 +1,13 @@
 import { assertAdmin } from "@/lib/auth";
+import {withLocalFreezeHttp} from '@/lib/workbench/freeze-http';
 import { notifyDigestCreated } from "@/lib/notify";
 import type { Digest, DigestItem, Topic } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const POST=withLocalFreezeHttp(handlePOST);
+export const GET=withLocalFreezeHttp(handleGET);
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
 
@@ -64,7 +67,7 @@ export async function POST(req: Request) {
   return Response.json({ channels_configured: channels, results });
 }
 
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
   return Response.json({

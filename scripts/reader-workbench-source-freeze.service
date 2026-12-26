@@ -1,0 +1,18 @@
+[Unit]
+Description=Reader reviewed source database freeze and dump holder
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/lib/reader-workbench/host_reader_source_entry.py --serve
+TimeoutStopSec=30
+Restart=no
+NoNewPrivileges=true
+
+# Not enabled automatically. SIGTERM, loss of the backend or failed observation
+# releases the source transaction and retains any partial dump/journal for review.

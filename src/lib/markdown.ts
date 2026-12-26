@@ -1,4 +1,5 @@
 import type { Digest, DigestItem, Topic } from "./types";
+import { dailyReaderHref } from "./reader-links";
 
 function engLine(eng: Record<string, unknown>) {
   const parts: string[] = [];
@@ -70,7 +71,7 @@ export function digestToMarkdown(
   }
   parts.push("---");
   parts.push("");
-  parts.push(`来源：https://reader.jintao.co.uk/?topic=${topic.slug}&date=${date}`);
+  parts.push(`来源：https://reader.jintao.co.uk${dailyReaderHref(topic.slug,date)}`);
   parts.push("");
   return parts.join("\n");
 }

@@ -1,15 +1,11 @@
-import { query } from "@/lib/db";
+import {databaseReady} from '@/lib/readiness';
+import {withLocalFreezeHttp} from '@/lib/workbench/freeze-http';
 
 export const dynamic = "force-dynamic";
+export const GET=withLocalFreezeHttp(handleGET);
 
-export async function GET() {
-  try {
-    await query("SELECT 1");
-    return Response.json({ ok: true });
-  } catch (e) {
-    return Response.json(
-      { ok: false, error: e instanceof Error ? e.message : "db error" },
-      { status: 503 }
-    );
-  }
+async function handleGET() {
+  return await databaseReady()
+    ?Response.json({ok:true},{headers:{'Cache-Control':'no-store'}})
+    :Response.json({ok:false,error:'数据库或必要迁移尚未就绪。'},{status:503,headers:{'Cache-Control':'no-store'}});
 }

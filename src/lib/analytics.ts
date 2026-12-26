@@ -1,5 +1,8 @@
 import { createHash } from "crypto";
 import { query } from "./db";
+import {publicAnalyticsPath,analyticsReferrerOrigin} from './public-analytics';
+import {requireOwner} from './workbench/auth';
+import type {Actor} from './workbench/types';
 
 export function hashIp(ip: string): string {
   const salt = process.env.ADMIN_TOKEN || "reader";
@@ -26,8 +29,8 @@ export async function recordPageView(input: {
   user_agent: string;
   ip_hash: string;
 }) {
-  const path = (input.path || "/").slice(0, 500);
-  const referrer = (input.referrer || "").slice(0, 1000);
+  const path = publicAnalyticsPath(input.path || '/');if(!path)return {recorded:false};
+  const referrer = analyticsReferrerOrigin(input.referrer);
   const host = hostFromReferrer(referrer);
   await query(
     `INSERT INTO page_views
@@ -45,6 +48,7 @@ export async function recordPageView(input: {
       input.ip_hash.slice(0, 64),
     ]
   );
+  return {recorded:true};
 }
 
 export async function recordDwell(input: {
@@ -53,19 +57,23 @@ export async function recordDwell(input: {
   duration_ms: number;
 }) {
   const duration = Math.max(0, Math.min(Number(input.duration_ms) || 0, 30 * 60 * 1000));
-  if (duration < 1000) return; // ignore <1s noise
+  const path=publicAnalyticsPath(input.path||'/');
+  if (duration < 1000||!path) return {recorded:false};
   await query(
     `INSERT INTO page_dwells (session_id, path, duration_ms) VALUES ($1,$2,$3)`,
     [
       (input.session_id || "").slice(0, 64),
-      (input.path || "/").slice(0, 500),
+      path,
       Math.round(duration),
     ]
   );
+  return {recorded:true};
 }
 
-export async function getAnalyticsSummary(days = 7) {
-  const since = `NOW() - INTERVAL '${Math.max(1, Math.min(days, 90))} days'`;
+export async function getAnalyticsSummary(actor:Actor,days = 7) {
+  requireOwner(actor);
+  const windowDays=Number.isFinite(days)?Math.max(1,Math.min(Math.trunc(days),90)):7;
+  const since = `NOW() - INTERVAL '${windowDays} days'`;
 
   const totals = await query<{
     views: string;
@@ -125,7 +133,7 @@ export async function getAnalyticsSummary(days = 7) {
     total_views: Number(t?.views || 0),
     total_sessions: Number(t?.sessions || 0),
     today_views: Number(t?.today_views || 0),
-    window_days: days,
+    window_days: windowDays,
     top_paths: byPath.rows.map((r) => ({ path: r.path, views: Number(r.c) })),
     top_referrers: byRef.rows.map((r) => ({
       host: r.referrer_host,
@@ -143,3 +151,5 @@ export async function getAnalyticsSummary(days = 7) {
     daily: daily.rows.map((r) => ({ day: r.day, views: Number(r.c) })),
   };
 }
+
+export type SiteAnalyticsSummary=Awaited<ReturnType<typeof getAnalyticsSummary>>;

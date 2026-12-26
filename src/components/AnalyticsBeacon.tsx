@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import {publicAnalyticsPath,analyticsReferrerOrigin} from '@/lib/public-analytics';
 
 const SID_KEY = "reader_sid";
 
@@ -44,7 +45,8 @@ export function AnalyticsBeacon() {
 
   useEffect(() => {
     const q = searchParams?.toString();
-    const path = q ? `${pathname}?${q}` : pathname || "/";
+    const path = publicAnalyticsPath((q ? `${pathname}?${q}` : pathname || "/")+(typeof window!=='undefined'?window.location.hash:''));
+    if(!path)return;
     pathRef.current = path;
     enteredAt.current = Date.now();
 
@@ -53,7 +55,7 @@ export function AnalyticsBeacon() {
       type: "pageview",
       session_id: sessionId(),
       path,
-      referrer: typeof document !== "undefined" ? document.referrer : "",
+      referrer: analyticsReferrerOrigin(typeof document !== "undefined" ? document.referrer : ""),
       utm_source: sp.get("utm_source") || "",
       utm_medium: sp.get("utm_medium") || "",
       utm_campaign: sp.get("utm_campaign") || "",

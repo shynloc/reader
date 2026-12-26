@@ -3,6 +3,7 @@ import type { Digest, DigestItem, Topic } from "@/lib/types";
 import { formatShanghaiDateTime, shiftDate } from "@/lib/dates";
 import { ItemCard } from "./ItemCard";
 import { DigestTools } from "./DigestTools";
+import {dailyReaderHref} from '@/lib/reader-links';
 
 type Props = {
   topic: Topic;
@@ -26,7 +27,7 @@ export function DigestView({ topic, digest, items, date, topics }: Props) {
             <Link
               key={t.slug}
               className={`nav-tab ${t.slug === topic.slug ? "active" : ""}`}
-              href={`/?topic=${t.slug}&date=${date}`}
+              href={dailyReaderHref(t.slug,date)}
             >
               {t.name}
             </Link>
@@ -42,13 +43,13 @@ export function DigestView({ topic, digest, items, date, topics }: Props) {
       </div>
 
       <div className="date-nav">
-        <Link className="nav-tab" href={`/?topic=${topic.slug}&date=${prev}`}>
+        <Link className="nav-tab" href={dailyReaderHref(topic.slug,prev)}>
           ← 前一日
         </Link>
-        <Link className="nav-tab" href={`/?topic=${topic.slug}`}>
+        <Link className="nav-tab" href={dailyReaderHref(topic.slug)}>
           回到今日
         </Link>
-        <Link className="nav-tab" href={`/?topic=${topic.slug}&date=${next}`}>
+        <Link className="nav-tab" href={dailyReaderHref(topic.slug,next)}>
           后一日 →
         </Link>
       </div>

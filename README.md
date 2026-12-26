@@ -2,15 +2,9 @@
 
 看到一篇值得写的报道，先收进阅读中心，留下一句想追问的问题。等到动笔时，原文、笔记和选题理由就在稿件旁边。写完一份源稿，还能为公众号、X 等平台分别排版和预览。
 
-[功能与截图](#功能与截图) · [部署工作台](#部署工作台) · [发布第一篇稿件之前](#发布第一篇稿件之前) · [旧版朝夕读报](docs/CLASSIC.md)
+[功能与截图](#功能与截图) · [本地开发](#本地开发) · [部署工作台](#部署工作台) · [发布前检查](#发布第一篇稿件之前) · [运维指南](docs/workbench/OPERATIONS.md)
 
-> [!IMPORTANT]
-> **请先选对版本。** 下面展示的是新版自媒体工作台。当前仓库提供新版部署示例和旧版「朝夕读报」源码。新版应用源码和镜像尚未随仓库发布，直接构建根目录的 Dockerfile 会得到旧版阅读器。
-
-| 手头有什么 | 从哪里开始 | 首次打开 |
-| --- | --- | --- |
-| 已有兼容的 Reader 工作台镜像 | [工作台部署教程](#部署工作台) | `127.0.0.1:5589` 创建管理员，`/daily` 阅读公开日报 |
-| 只有这个 Git 仓库 | [从源码运行朝夕读报](docs/CLASSIC.md) | `127.0.0.1:5588` 阅读日报，`/admin` 管理主题 |
+仓库根目录包含 Reader 自媒体工作台的 Next.js 应用、接口、数据库迁移、测试和部署配置。打开 `/` 进入工作台，`/daily` 查看公开日报，`/rss.xml` 获取订阅。私人稿件、账号和媒体需登录后访问。
 
 ![Reader 工作总览，左侧为功能导航，中间展示近期素材和创作项目，右侧展示运行状态](.github/screenshots/home.jpg)
 
@@ -51,40 +45,58 @@
 
 </details>
 
-## 部署工作台
+## 本地开发
 
-以下步骤用于在**空数据库**上启动独立工作台。需要 Bash、Git、OpenSSL、curl、Docker 和 [Docker Compose 插件](https://docs.docker.com/compose/install/)，以及一份已经取得的工作台镜像。仅有本仓库时，可直接按[旧版指南](docs/CLASSIC.md)跑通阅读、日报写入和订阅。
-
-### 1. 核对镜像
+使用 Node.js 22 或 24 和 npm。下面的命令在新目录中用 PGlite 创建本地数据库，首次进入时自行设置管理员账号。无需 Docker。示例仅监听本机，默认暂停自动采集和发布。
 
 ```bash
 git clone https://github.com/shynloc/reader.git
-cd reader/docs/workbench
-docker info >/dev/null
-docker compose version
-docker image ls
+cd reader
+npm ci
 ```
 
-如果手里是可信的 Docker 镜像归档，先执行 `docker load -i /path/to/reader-workbench.tar`。将下方第一行换成实际的本地镜像名和标签。示例名称只用于说明，Compose 不会尝试从公共仓库拉取工作台镜像。
+在仓库根目录新建 `.env.local`，写入以下配置。最后一行的主密钥可用 `openssl rand -hex 32` 生成，请妥善保存。
+
+```dotenv
+APP_URL=http://127.0.0.1:4180
+LOCAL_PGLITE_PATH=./var/development-db
+WB_MEDIA_DIR=./var/media
+WB_WORKER_DISABLED=1
+WB_PUBLICATION_WORKER_DISABLED=1
+WB_MASTER_KEY=
+```
+
+填好主密钥后，在仓库根目录执行以下命令。数据库迁移和服务必须使用同一份配置。
 
 ```bash
-IMAGE='reader-workbench:local'
-docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}'
-docker run --rm --network none --entrypoint sh "$IMAGE" -ec '
-  cd /app
-  for f in server.js scripts/migrate-deployment.mjs scripts/migrate-workbench.mjs \
-           .next/server/app/daily/page.js; do
-    test -f "$f" || { echo "缺少 $f"; exit 1; }
-  done
-  echo "已找到工作台入口、部署迁移和日报路由"
-'
+node -e "require('node:fs').mkdirSync('var/media',{recursive:true})"
+node --env-file=.env.local scripts/migrate-deployment.mjs
+npx next dev -H 127.0.0.1 -p 4180
 ```
 
-这一步检查目录结构。截图所用构建运行于 Linux/amd64，使用 Next.js 15.5.28。请按镜像架构选择主机。若缺少工作台迁移脚本或 `daily` 路由，先核对镜像版本。
+打开 [本地工作台](http://127.0.0.1:4180/)，填写称呼、邮箱和至少 12 位的密码，点 **创建并进入**。空库的资讯、选题和稿件数量为零。要试用完整流程，可先在阅读中心添加一条素材。请避免多个进程同时打开同一个 PGlite 目录。
+
+## 部署工作台
+
+以下步骤适合新建独立的 PostgreSQL 16 实例。需要 Bash、Git、OpenSSL、curl、Docker 和 [Docker Compose 插件](https://docs.docker.com/compose/install/)。已有实例请先阅读[备份和升级说明](docs/workbench/OPERATIONS.md)，保留原数据卷、数据库密码和主密钥。
+
+### 1. 从源码构建镜像
+
+如果已经克隆仓库，直接从仓库根目录的 `docker build` 命令开始。
+
+```bash
+git clone https://github.com/shynloc/reader.git
+cd reader
+docker build -t reader-workbench:local .
+cd docs/workbench
+IMAGE='reader-workbench:local'
+```
+
+这套示例使用本地构建的镜像和独立的 Compose 项目。接下来的命令均在 `docs/workbench` 目录执行。根目录的 `docker-compose.yml` 是另一套可自定义的部署配置，使用不同的卷名和端口。
 
 ### 2. 生成独立配置
 
-在同一个终端的 `docs/workbench` 目录执行。脚本只用于首次安装，遇到已有文件会停止，保留原配置。
+脚本只用于首次安装，遇到已有文件会停止，保留原配置。
 
 ```bash
 bash init.sh "$IMAGE"
@@ -121,7 +133,7 @@ curl -fsS -o /dev/null -w '日报页 HTTP %{http_code}\n' http://127.0.0.1:5589/
 3. 确认能进入「工作总览」。退出后用邮箱和密码重新登录，确认成功后妥善清理一次性授权码文件。
 4. 在「阅读中心」手工保存一条素材，刷新后确认仍然存在。另开无痕窗口访问 [公开日报](http://127.0.0.1:5589/daily)，新库尚无日报属于正常状态。
 
-本示例默认关闭定时执行器与自动发布。阅读、选题和手动写稿无需绑定外部账号。**已验证**本地构建产物配合 PostgreSQL 16 的迁移、首次注册、登录、素材录入、选题、写稿、公众号版本预览及数据库恢复。Compose 已通过配置检查，完整容器启动与外部平台发布仍需在目标环境验证。
+本示例默认关闭定时执行器与自动发布。阅读、选题和手动写稿无需绑定外部账号。
 
 ### 4. 从另一台电脑访问
 
@@ -131,7 +143,7 @@ curl -fsS -o /dev/null -w '日报页 HTTP %{http_code}\n' http://127.0.0.1:5589/
 ssh -N -L 5589:127.0.0.1:5589 user@your-server
 ```
 
-使用域名时，先设置 DNS 和 HTTPS。可参考仓库的 [Nginx 模板](deploy/nginx-reader.conf)，把模板中的域名、证书路径和上游端口改成自己的配置。模板默认上游为旧版的 `5588`，工作台应改成 `127.0.0.1:5589`。模板中的 `http2 on` 需要 [Nginx 1.25.1 或更新版本](https://nginx.org/en/docs/http/ngx_http_v2_module.html#http2)。核对证书辅助文件和 HSTS 策略后再启用。
+使用域名时，先设置 DNS 和 HTTPS。可参考仓库的 [Nginx 模板](deploy/nginx-reader.conf)，把模板中的域名、证书路径和上游端口改成自己的配置。模板默认上游为 `127.0.0.1:5589`。模板中的 `http2 on` 需要 [Nginx 1.25.1 或更新版本](https://nginx.org/en/docs/http/ngx_http_v2_module.html#http2)。核对证书辅助文件和 HSTS 策略后再启用。
 
 修改 `.env` 的 `APP_URL` 后，在 `docs/workbench` 目录执行以下命令。代理应保留原始 Host 和 HTTPS 协议信息。
 
@@ -154,15 +166,19 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## 备份、升级与排错
 
-[工作台运维步骤](docs/workbench/OPERATIONS.md) 包括数据库和媒体备份、恢复演练、升级检查及故障定位。升级前请同时保存镜像版本、数据库、媒体文件和 `.env`。工作台与旧版使用各自的 Compose 项目及数据卷，请勿直接互换。
+[工作台运维步骤](docs/workbench/OPERATIONS.md) 包括数据库和媒体备份、恢复演练、升级检查及故障定位。升级前请同时保存镜像版本、数据库、媒体文件和 `.env`。请勿将不同实例的数据卷混用。
 
 | 遇到的现象 | 先检查 |
 | --- | --- |
-| 首页仍是剪贴板式「朝夕读报」 | 确认当前目录是 `docs/workbench`，镜像含工作台，访问的是 `5589/`。新版也保留了 `/daily`。 |
-| 提示找不到镜像 | 对照 `docker image ls` 与 `.env` 的 `WORKBENCH_IMAGE`。仓库根目录的构建命令只生成旧版。 |
+| 首页显示公开日报 | 确认访问的是根路径 `/`，没有携带历史日报的日期或主题参数。检查代理上游端口和容器使用的镜像。 |
+| 提示找不到镜像 | 对照 `docker image ls` 与 `.env` 的 `WORKBENCH_IMAGE`。在仓库根目录重新运行 `docker build -t reader-workbench:local .`，并确认标签一致。 |
 | 一次性注册授权码无效 | 确认输入的是同一次初始化生成的 `.env.owner-code` 原文。已有管理员时改用邮箱登录。 |
 | 服务启动失败 | 在对应目录查看 `docker compose ps -a` 与 `docker compose logs --tail=80 postgres migrate web`，优先核对数据库连接、迁移退出码和端口占用。 |
 
 ## 参与开发
 
-目前可以从源码开发[旧版阅读器](docs/CLASSIC.md)，或改进新版部署示例与文档。反馈问题时请附上版本、页面路径、复现步骤和脱敏后的错误信息，避免附带令牌、邮箱、私有稿件或数据库导出文件。
+- [主界面](src/components/workbench/Workbench.tsx)、[后端业务逻辑](src/lib/workbench)、[工作台接口](src/app/api/workbench)和 [Hermes 集成](integration/hermes/README.md)。
+- 在根目录执行 `npm run build` 检查生产构建。运行基础测试可用 `node --import tsx --test tests/workbench.login-ui.test.tsx tests/workbench.navigation.test.ts tests/workbench.deployment.test.ts`。
+- 仓库不附带私人数据、服务器配置、用户凭据和历史验收记录。依赖特定历史数据的迁移测试需要自行提供[导入文件](data/README.md)。主机运维和迁移脚本需要独立的环境与授权，不属于日常启动流程。
+
+反馈问题时请附上版本、页面路径、复现步骤和脱敏后的错误信息，避免附带令牌、邮箱、私有稿件或数据库导出文件。

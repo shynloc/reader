@@ -1,0 +1,15 @@
+# Explicit opt-in only. The base Compose file does not mount or expose Hermes health evidence.
+services:
+  web:
+    environment:
+      WB_HERMES_HEALTH_FILE: /run/reader-hermes/hermes-reader.json
+      WB_PUBLIC_HERMES_JOB_ID: ${WB_PUBLIC_HERMES_JOB_ID:?Choose the exact Reader job allowed on the public status page}
+    volumes:
+      # Mount a dedicated export directory so atomic file replacements remain visible.
+      # Never point this at .hermes, a credentials directory, or the full cron configuration.
+      - type: bind
+        source: ${WB_HERMES_HEALTH_DIR:?Set an existing dedicated health-export directory}
+        target: /run/reader-hermes
+        read_only: true
+        bind:
+          create_host_path: false

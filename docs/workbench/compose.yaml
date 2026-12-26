@@ -1,4 +1,4 @@
-# For a new, empty workspace. Supply an existing Reader Workbench image locally.
+# For a new, empty workspace. Build the local image from the repository root first.
 name: reader-workbench
 services:
   postgres:

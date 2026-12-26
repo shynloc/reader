@@ -1,10 +1,13 @@
 import { assertAdmin } from "@/lib/auth";
+import {withLocalFreezeHttp} from '@/lib/workbench/freeze-http';
 import { query } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+export const POST=withLocalFreezeHttp(handlePOST);
+export const GET=withLocalFreezeHttp(handleGET);
 
 /** Start or finish a generation run log entry */
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
 
@@ -56,7 +59,7 @@ export async function POST(req: Request) {
   return Response.json({ error: "action must be start|finish" }, { status: 400 });
 }
 
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
   const res = await query(

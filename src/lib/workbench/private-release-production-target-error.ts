@@ -1,0 +1,2 @@
+export type ProductionReleaseTargetErrorCode='production_capability_required'|'production_scope_refused'|'production_target_changed'|'production_media_not_empty'|'production_connection_failed';
+export class ProductionReleaseTargetError extends Error{constructor(readonly code:ProductionReleaseTargetErrorCode){super('Production release target refused ('+code+').');this.name='ProductionReleaseTargetError';}toJSON(){return {code:this.code};}}

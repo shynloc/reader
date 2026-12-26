@@ -1,0 +1,23 @@
+# Explicit opt-in overlay for an already prepared and reviewed clone.
+# It creates no volumes; the original Compose file is unchanged. Do not use
+# until both external volumes contain the confirmed cutover data.
+services:
+  postgres:
+    image: ${READER_CUTOVER_PG_IMAGE:?A reviewed PostgreSQL image reference is required}
+  migrate:
+    image: ${READER_CUTOVER_APP_IMAGE:?A reviewed workbench image reference is required}
+  web:
+    image: ${READER_CUTOVER_APP_IMAGE:?A reviewed workbench image reference is required}
+    # A dedicated boot controller must first restore and verify the media
+    # filesystem; Docker must not start this service against an empty underlay.
+    restart: "no"
+    environment:
+      WB_WORKER_DISABLED: "1"
+
+volumes:
+  reader_pg:
+    external: true
+    name: ${READER_CUTOVER_PG_VOLUME:?A pre-existing clone PostgreSQL volume is required}
+  reader_media:
+    external: true
+    name: ${READER_CUTOVER_MEDIA_VOLUME:?A pre-existing clone media volume is required}

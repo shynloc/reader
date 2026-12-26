@@ -1,0 +1,6 @@
+/** Simulate a completed iframe/image load in JSDOM, which does not load srcDoc resources. */
+export function paintWechatPreview(document:Document,win:Window){
+ const mark=(image:HTMLImageElement)=>{Object.defineProperty(image,'complete',{configurable:true,value:true});Object.defineProperty(image,'naturalWidth',{configurable:true,value:2});Object.defineProperty(image,'decode',{configurable:true,value:async()=>{}});};
+ for(const image of Array.from(document.querySelectorAll<HTMLImageElement>('img[alt="冻结公众号封面"]'))){if(image.dataset.testPainted)continue;image.dataset.testPainted='yes';mark(image);image.dispatchEvent(new (win as any).Event('load'));}
+ for(const frame of Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[title="公众号冻结 HTML 预览"]'))){if(frame.dataset.testPainted||!frame.srcdoc)continue;frame.dataset.testPainted='yes';const frameDocument=frame.contentDocument;if(!frameDocument)throw Error('fixture iframe unavailable');const parsed=new (win as any).DOMParser().parseFromString(frame.srcdoc,'text/html');frameDocument.body.innerHTML=parsed.body.innerHTML;frameDocument.body.setAttribute('data-wb-preview',parsed.body.getAttribute('data-wb-preview')||'');for(const image of Array.from(frameDocument.querySelectorAll<HTMLImageElement>('img')))mark(image);frame.dispatchEvent(new (win as any).Event('load'));}
+}

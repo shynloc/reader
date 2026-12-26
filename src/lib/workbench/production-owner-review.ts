@@ -1,0 +1,45 @@
+/** Server-internal owner review. No production key, replay store, CLI or deployment
+ * authority is configured here. The reviewed profile is the existing v2 host profile. */
+import {createHash,createPublicKey,verify as verifySignature} from 'node:crypto';
+import {isProxy} from 'node:util/types';
+import {createReviewedHostAttestationAuthority,productionHostProfileFingerprint,type ProductionHostNonceClaim,type VerifiedProductionHostBinding} from './production-host-attestation';
+
+const DOMAIN='reader-workbench:production-owner-review:v1\0',FORMAT='reader-production-owner-review/1',HASH=/^[a-f0-9]{64}$/,UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,MAX_TTL=15*60_000;
+const sha=(value:Uint8Array)=>createHash('sha256').update(value).digest('hex');
+type Code='unconfigured'|'invalid_authority'|'invalid_review'|'invalid_profile'|'invalid_signature'|'invalid_time'|'review_replayed'|'review_store_unavailable'|'clock_unavailable';
+export class ProductionOwnerReviewError extends Error{constructor(readonly code:Code){super('Production owner review refused ('+code+').');this.name='ProductionOwnerReviewError';}toJSON(){return {code:this.code};}}
+function fail(code:Code):never{throw new ProductionOwnerReviewError(code);}
+function check(value:unknown,code:Code):asserts value{if(!value)fail(code);}
+function record(value:unknown,keys:readonly string[],code:Code):Record<string,unknown>{
+  check(value&&typeof value==='object'&&!Array.isArray(value)&&!isProxy(value)&&[Object.prototype,null].includes(Object.getPrototypeOf(value)),code);
+  const properties=Object.getOwnPropertyDescriptors(value),names=Reflect.ownKeys(properties);
+  check(names.length===keys.length&&names.every(name=>typeof name==='string'&&keys.includes(name)&&properties[name].enumerable&&Object.hasOwn(properties[name],'value')),code);
+  return Object.fromEntries(keys.map(key=>[key,properties[key].value]));
+}
+const unsignedKeys=['format','profileSha256','hostPublicKeySha256','reviewId','issuedAt','expiresAt'] as const;
+type Unsigned={format:typeof FORMAT;profileSha256:string;hostPublicKeySha256:string;reviewId:string;issuedAt:string;expiresAt:string};
+function time(value:unknown,code:Code){check(typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value),code);const n=Date.parse(value);check(Number.isSafeInteger(n)&&n>=0&&new Date(n).toISOString()===value,code);return n;}
+function unsigned(value:unknown):Unsigned{const data=record(value,unsignedKeys,'invalid_review');check(data.format===FORMAT&&typeof data.profileSha256==='string'&&HASH.test(data.profileSha256)&&typeof data.hostPublicKeySha256==='string'&&HASH.test(data.hostPublicKeySha256)&&typeof data.reviewId==='string'&&UUID.test(data.reviewId),'invalid_review');const issued=time(data.issuedAt,'invalid_time'),expires=time(data.expiresAt,'invalid_time');check(expires>issued&&expires-issued<=MAX_TTL,'invalid_time');return data as Unsigned;}
+/** The owner signs exactly the existing host-profile fingerprint and the host key. */
+export function productionOwnerReviewSigningBytes(value:unknown):Buffer{const data=unsigned(value);return Buffer.from(DOMAIN+'{'+Object.keys(data).sort().map(key=>JSON.stringify(key)+':'+JSON.stringify(data[key as keyof Unsigned])).join(',')+'}','utf8');}
+function key(value:unknown,expected:unknown,code:Code){check(typeof value==='string'&&/^[A-Za-z0-9+/]{59}=$/.test(value)&&typeof expected==='string'&&HASH.test(expected),code);const der=Buffer.from(value,'base64');check(der.length===44&&der.toString('base64')===value&&sha(der)===expected,code);try{const publicKey=createPublicKey({key:der,type:'spki',format:'der'});check(publicKey.asymmetricKeyType==='ed25519'&&Buffer.from(publicKey.export({type:'spki',format:'der'})).equals(der),code);return publicKey;}catch{fail(code);}}
+function frozenProfile(value:unknown){check(value&&typeof value==='object'&&!Array.isArray(value)&&!isProxy(value)&&[Object.prototype,null].includes(Object.getPrototypeOf(value)),'invalid_profile');const descriptors=Object.getOwnPropertyDescriptors(value);check(Reflect.ownKeys(descriptors).every(name=>typeof name==='string'&&descriptors[name].enumerable&&Object.hasOwn(descriptors[name],'value')),'invalid_profile');const copy=Object.freeze(Object.fromEntries(Object.entries(descriptors).map(([name,descriptor])=>[name,descriptor.value])));try{return {profile:copy,sha256:productionHostProfileFingerprint(copy)};}catch{fail('invalid_profile');}}
+export type ProductionOwnerReviewClaim=Readonly<{format:'reader-production-owner-review-claim/1';reviewId:string;profileSha256:string;ownerPublicKeySha256:string;hostPublicKeySha256:string;issuedAt:string;expiresAt:string;observedAtEpochMs:number}>;
+export type ProductionOwnerReviewAuthorityOptions={ownerPublicKeySpkiBase64:string;expectedOwnerPublicKeySha256:string;now:()=>number;consumeReview:(claim:ProductionOwnerReviewClaim)=>Promise<boolean>};
+/** Only a server-internal independently provisioned pin and durable replay callback may
+ * construct this authority. Inputs accompanying a signature never provide this pin. */
+export function createProductionOwnerReviewAuthority(options:ProductionOwnerReviewAuthorityOptions){
+  const o=record(options,['ownerPublicKeySpkiBase64','expectedOwnerPublicKeySha256','now','consumeReview'],'invalid_authority');check(typeof o.now==='function'&&typeof o.consumeReview==='function','invalid_authority');const ownerKey=key(o.ownerPublicKeySpkiBase64,o.expectedOwnerPublicKeySha256,'invalid_authority'),ownerKeySha=o.expectedOwnerPublicKeySha256 as string,readClock=o.now as ()=>number,consumeReview=o.consumeReview as (claim:ProductionOwnerReviewClaim)=>Promise<boolean>;let latest=-1;
+  const now=()=>{try{const value=readClock();check(Number.isSafeInteger(value)&&value>=0&&value>=latest,'clock_unavailable');latest=value;return value;}catch{fail('clock_unavailable');}};
+  return Object.freeze({productionReleaseReady:false as const,async authorize(input:{profile:unknown;hostPublicKeySpkiBase64:string;review:unknown;consumeHostNonce:(claim:ProductionHostNonceClaim)=>Promise<boolean>}){
+    const x=record(input,['profile','hostPublicKeySpkiBase64','review','consumeHostNonce'],'invalid_review');check(typeof x.consumeHostNonce==='function','invalid_review');const review=record(x.review,[...unsignedKeys,'signature'],'invalid_review'),{signature,...raw}=review,approval=unsigned(raw),profile=frozenProfile(x.profile);check(profile.sha256===approval.profileSha256&&approval.hostPublicKeySha256!==ownerKeySha,'invalid_review');key(x.hostPublicKeySpkiBase64,approval.hostPublicKeySha256,'invalid_review');check(typeof signature==='string'&&/^[A-Za-z0-9_-]{86}$/.test(signature),'invalid_signature');const bytes=Buffer.from(signature,'base64url');check(bytes.length===64&&bytes.toString('base64url')===signature&&verifySignature(null,productionOwnerReviewSigningBytes(approval),ownerKey,bytes),'invalid_signature');const issued=time(approval.issuedAt,'invalid_time'),expires=time(approval.expiresAt,'invalid_time'),observed=now();check(observed>=issued&&observed<expires,'invalid_time');
+    // This reuses the existing strict v2 verifier; JSON cannot choose an owner pin,
+    // target, source or operation mode. Replay consumption precedes all host use.
+    const host=createReviewedHostAttestationAuthority({reviewedProfile:profile.profile,expectedProfileSha256:approval.profileSha256,publicKeySpkiBase64:x.hostPublicKeySpkiBase64 as string,expectedPublicKeySha256:approval.hostPublicKeySha256,now,consumeNonce:x.consumeHostNonce as (claim:ProductionHostNonceClaim)=>Promise<boolean>});
+    const claim:ProductionOwnerReviewClaim=Object.freeze({format:'reader-production-owner-review-claim/1',reviewId:approval.reviewId,profileSha256:approval.profileSha256,ownerPublicKeySha256:ownerKeySha,hostPublicKeySha256:approval.hostPublicKeySha256,issuedAt:approval.issuedAt,expiresAt:approval.expiresAt,observedAtEpochMs:observed});let consumed:unknown;try{consumed=await consumeReview(claim);}catch{fail('review_store_unavailable');}check(consumed===true,'review_replayed');check(now()<expires,'invalid_time');
+    let attempted=false;
+    return Object.freeze({ownerReviewVerified:true as const,productionReleaseReady:false as const,requiresDurableOperationLease:true as const,async verifyHost(value:unknown):Promise<VerifiedProductionHostBinding>{check(!attempted,'review_replayed');attempted=true;const d=value&&typeof value==='object'&&!isProxy(value)?Object.getOwnPropertyDescriptors(value):null,proofIssued=d?.issuedAt,proofExpires=d?.expiresAt;check(proofIssued&&proofExpires&&Object.hasOwn(proofIssued,'value')&&Object.hasOwn(proofExpires,'value'),'invalid_review');check(time(proofIssued.value,'invalid_time')>=issued&&time(proofExpires.value,'invalid_time')<=expires&&now()<expires,'invalid_time');const binding=await host.verify(value);check(now()<expires,'invalid_time');return binding;}});
+  }});
+}
+/** This default refuses without reading input, files, environment, FDs or a network. */
+export async function authorizeProductionOwnerReview(_input:unknown):Promise<never>{fail('unconfigured');}

@@ -1,0 +1,35 @@
+'use client';
+import {useEffect,useState} from 'react';
+import type {WBRecord} from './api';
+import {Tag} from './UI';
+import {publicationPlatform} from '../../lib/workbench/publication-platform';
+const object=(value:unknown):value is Record<string,any>=>!!value&&typeof value==='object'&&!Array.isArray(value);
+const text=(value:unknown)=>typeof value==='string'?value:'';
+/** Copy source evidence and its unresolved state. This never guesses that an upload fixed the original references. */
+export function inheritImportedMaterials(origin:Pick<WBRecord,'id'|'kind'|'revision'|'data'>,source?:Pick<WBRecord,'id'|'kind'|'revision'|'data'>){
+  const from=object(origin.data.editorImport)?origin:source&&object(source.data.editorImport)?source:null;if(!from)return undefined;
+  return {...JSON.parse(JSON.stringify(from.data.editorImport)),inheritedFrom:{recordId:from.id,kind:from.kind,revision:from.revision}} as Record<string,any>;
+}
+/** Only clears the workflow flag after an explicit user statement; all source lists and import limitations remain intact. */
+export function acknowledgeImportedMaterials(record:Pick<WBRecord,'id'|'revision'|'data'>,input:{confirmed:boolean;note?:string;reviewedAt?:string}):Record<string,any>{
+  if(!input.confirmed)throw new Error('请明确确认已核对并补齐或移除不需要的素材。');const imported=record.data.editorImport;
+  if(!object(imported)||imported.requiresMaterials!==true)throw new Error('当前记录没有待复核的迁入素材标记。');if(!Number.isInteger(record.revision)||record.revision<1)throw new Error('复核需要当前已保存文稿的有效修订号。');
+  const reviewedAt=input.reviewedAt||new Date().toISOString();if(!Number.isFinite(Date.parse(reviewedAt)))throw new Error('素材复核时间无效。');const note=text(input.note).trim();if(note.length>2000)throw new Error('复核说明最多2000字。');
+  return {...imported,requiresMaterials:false,materialsReview:{verification:'explicit-user-confirmation',recordId:record.id,reviewedRecordRevision:record.revision,acknowledgmentRecordRevision:record.revision+1,reviewedAt:new Date(reviewedAt).toISOString(),note:note||'用户确认此稿已补齐素材，或已移除不需要的素材引用。',automaticCompletenessCheck:false,sourceEvidencePreserved:true}};
+}
+export type DerivedReviewSnapshot={id:string;revision:number;body:string;xRender:unknown;signature:string};
+export function ImportedMaterialsNotice({record,busy=false,reviewContext,onConfirm,onOpenAssets}:{record?:WBRecord;busy?:boolean;reviewContext?:{body:string;xRender:unknown;canConfirm:boolean};onConfirm:(note:string,snapshot?:DerivedReviewSnapshot)=>Promise<void>;onOpenAssets:()=>void}){
+  const [confirmed,setConfirmed]=useState(false),[confirmedSignature,setConfirmedSignature]=useState(''),[note,setNote]=useState(''),[error,setError]=useState(''),[working,setWorking]=useState(false),imported=record?.data.editorImport;
+  const ordinaryImportPending=object(imported)&&imported.requiresMaterials===true&&imported.derivedReviewRequired!==true;
+  const derived=!!record&&!ordinaryImportPending&&publicationPlatform(record.data.platform)==='x_article'&&(!!record.data.xRender||object(imported)&&imported.derivedReviewRequired===true);
+  const proof=object(record?.data.xRenderReview)?record.data.xRenderReview:null;
+  const verified=!!record&&!!proof&&proof.verification==='explicit-owner-x-render-review/1'&&proof.recordId===record.id&&proof.acknowledgmentRecordRevision===record.revision;
+  const signature=derived&&record&&reviewContext?JSON.stringify([record.id,record.revision,reviewContext.body,reviewContext.xRender??null]):'';
+  useEffect(()=>{setConfirmed(false);setConfirmedSignature('');setError('');},[record?.id,object(imported)?imported.requiresMaterials:undefined,signature]);
+  useEffect(()=>{setNote('');},[record?.id]);
+  if(!record||(!object(imported)&&!derived))return null;
+  const source=object(imported)?imported:{},pending=derived?(!verified||(source.derivedReviewRequired===true&&source.requiresMaterials===true)):source.requiresMaterials===true,missing=Array.isArray(source.missingReferences)?source.missingReferences.filter((value:unknown)=>typeof value==='string'):[],assets=Array.isArray(source.assetMap)?source.assetMap.filter((asset:any)=>object(asset)&&asset.status==='missing'):[],review=derived?proof:object(source.materialsReview)?source.materialsReview:null;
+  const approved=confirmed&&(!derived||!!signature&&confirmedSignature===signature&&!!reviewContext?.canConfirm);
+  async function confirm(){if(!approved||working||busy)return;const snapshot=derived&&reviewContext?{id:record!.id,revision:record!.revision,body:reviewContext.body,xRender:reviewContext.xRender??null,signature}:undefined;setWorking(true);setError('');try{await onConfirm(note,snapshot);}catch(cause){setError(cause instanceof Error?cause.message:'保存或素材复核失败，待补标记保留。');}finally{setWorking(false);}}
+  return <section className={pending?'wb-alert':'wb-notice'} aria-label={derived?'X 派生图片复核':'迁入素材复核'}><div className="wb-actions"><Tag>{pending?(derived?'X 派生图片待人工复核':'原包素材待补 / 待人工复核'):review?(review.recordId===record.id?'本记录素材已人工复核':'来源记录素材已人工复核'):'迁入时未标记缺失素材'}</Tag><span className="wb-muted">{derived?'X 长文章':source.source==='wechat-editor'?'公众号迁入':'X 编辑器迁入'}</span></div>{pending?<p>{derived?'当前稿件包含 X 代码与表格派生图片。请对照当前正文逐张核对图片内容和分页顺序；哈希只校验文件完整性，不证明图片内容与正文一致。如有缺失，请重新生成。':'此源稿或平台稿保留了原包的缺失素材标记。请通过现有私有素材库上传原图，替换正文图片和封面；不需要的图片请从当前稿件移除。上传本身不会自动解除标记。'}</p>:<p className="wb-muted">{review?`${review.recordId===record.id?'本记录':'来源记录'}在修订 ${review.reviewedRecordRevision} 人工确认，时间 ${review.reviewedAt}。`:'此稿继承了来源的素材状态，未自动认定已人工复核。'}{object(imported)?'原包缺失证据仍保留，当前标记不是图片齐全的自动检测结论。':'请在更改稿件后重新核对图片。'}</p>}{(missing.length>0||assets.length>0)&&<details open={pending}><summary>原包缺失证据（保留，不因确认而改写）</summary><ul>{missing.map((reference:string,index:number)=><li key={'reference-'+index}>{reference}</li>)}{assets.map((asset:any,index:number)=><li key={'asset-'+index}>{text(asset.name)||text(asset.sourceId)} · {text(asset.sourceId)}{asset.reason?' · '+text(asset.reason):''}</li>)}</ul></details>}{object(imported)&&<p className="wb-muted">原导出没有完整历史版本库；公众号原43套主题没有自动复原。素材确认只记录你对当前稿件的复核，不会补造历史或恢复原主题。</p>}{review?.note&&<p className="wb-muted">复核说明：{review.note}</p>}{pending&&<div className="wb-form"><button type="button" className="wb-button" disabled={busy||working} onClick={onOpenAssets}>上传 / 选择私有原图</button><label className="wb-field"><span>复核说明（可选，最多2000字）</span><textarea maxLength={2000} rows={2} value={note} disabled={busy||working} onChange={event=>setNote(event.target.value)} placeholder="记录补充了哪些原图，或移除了哪些不需要的引用"/></label><label className="wb-check"><input type="checkbox" checked={approved} disabled={busy||working||derived&&!reviewContext?.canConfirm} onChange={event=>{setConfirmed(event.target.checked);setConfirmedSignature(event.target.checked?signature:"");}}/>{derived?"我已逐项核对当前正文和派生图片，确认图片内容及分页顺序一致":"我已逐项核对当前稿件，已补齐素材或移除不需要的素材"}</label>{error&&<p role="alert">{error}</p>}<button type="button" className="wb-button" disabled={!approved||busy||working} onClick={confirm}>{busy||working?'正在记录复核…':derived?'确认复核当前派生图片':'已核对并补齐 / 移除不需要素材'}</button><p className="wb-muted">{derived?"请先保存当前稿件，再按实际显示的正文和图片勾选复核；任何后续修订都需要重新核对。":"确认时先保存当前正文，再按该修订更新本记录。其他源稿、平台版本和已冻结发布任务不会被批量改写。"}</p></div>}</section>;
+}

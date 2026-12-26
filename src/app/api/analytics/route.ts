@@ -1,15 +1,19 @@
 import { clientIp, rateLimit } from "@/lib/rateLimit";
+import {withLocalFreezeHttp} from '@/lib/workbench/freeze-http';
 import {
   hashIp,
   recordDwell,
   recordPageView,
   getAnalyticsSummary,
 } from "@/lib/analytics";
-import { assertAdmin } from "@/lib/auth";
+import {requireActor,requireOwner} from '@/lib/workbench/auth';
+import {errorResponse} from '@/lib/workbench/errors';
 
 export const dynamic = "force-dynamic";
+export const POST=withLocalFreezeHttp(handlePOST);
+export const GET=withLocalFreezeHttp(handleGET);
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const ip = clientIp(req);
   const rl = rateLimit(`analytics:${ip}`, 120, 60_000);
   if (!rl.ok) {
@@ -28,17 +32,17 @@ export async function POST(req: Request) {
   const path = String(body.path || "/").slice(0, 500);
 
   if (type === "dwell") {
-    await recordDwell({
+    const result=await recordDwell({
       session_id,
       path,
       duration_ms: Number(body.duration_ms || 0),
     });
-    return Response.json({ ok: true });
+    return Response.json({ ok: true,recorded:result.recorded });
   }
 
   // pageview
   const referrer = String(body.referrer || req.headers.get("referer") || "");
-  await recordPageView({
+  const result=await recordPageView({
     session_id,
     path,
     referrer,
@@ -48,36 +52,13 @@ export async function POST(req: Request) {
     user_agent: String(body.user_agent || req.headers.get("user-agent") || ""),
     ip_hash: hashIp(ip),
   });
-  return Response.json({ ok: true });
+  return Response.json({ ok: true,recorded:result.recorded });
 }
 
-export async function GET(req: Request) {
-  // Public summary is ok for owner site; detailed still open for simplicity
-  // but throttle. Admin can always read.
-  const denied = assertAdmin(req);
-  const isAdmin = !denied;
-  if (!isAdmin) {
-    // allow public limited summary without auth for status page widget
-    const ip = clientIp(req);
-    const rl = rateLimit(`analytics-get:${ip}`, 30, 60_000);
-    if (!rl.ok) {
-      return Response.json({ error: "rate limited" }, { status: 429 });
-    }
-  }
-
-  const days = Number(new URL(req.url).searchParams.get("days") || 7);
+async function handleGET(req: Request) {
   try {
-    const summary = await getAnalyticsSummary(days);
-    return Response.json(summary);
-  } catch (e) {
-    return Response.json(
-      {
-        error: e instanceof Error ? e.message : "analytics unavailable",
-        total_views: 0,
-        total_sessions: 0,
-        today_views: 0,
-      },
-      { status: 200 }
-    );
-  }
+    const actor=await requireActor(req);requireOwner(actor);
+    const days = Number(new URL(req.url).searchParams.get('days')||7);
+    return Response.json(await getAnalyticsSummary(actor,days),{headers:{'Cache-Control':'private, no-store'}});
+  } catch(error){return errorResponse(error);}
 }

@@ -3,10 +3,11 @@ import { Suspense } from "react";
 import "./globals.css";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AnalyticsBeacon } from "@/components/AnalyticsBeacon";
+import { LegacyFrame } from '@/components/LegacyFrame';
 
 export const metadata: Metadata = {
-  title: "朝夕读报 · Reader",
-  description: "AI 与自定义主题的每日剪报阅读器 —— 热度与质选并陈，中文解读。",
+  title: "Reader · 自媒体工作台",
+  description: "在同一个工作空间完成阅读、选题、创作、多平台发布与数据复盘。",
   metadataBase: new URL(process.env.APP_URL || "https://reader.jintao.co.uk"),
   alternates: {
     types: {
@@ -38,11 +39,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <ThemeToggle />
         <Suspense fallback={null}>
           <AnalyticsBeacon />
         </Suspense>
-        <div className="site">{children}</div>
+        <LegacyFrame>{children}</LegacyFrame>
       </body>
     </html>
   );

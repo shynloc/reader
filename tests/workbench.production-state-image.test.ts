@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {productionStateImagePlan,parseProductionStateImageOptions,productionStateImageNames,productionStateContainerArgs,assertProductionStateContainer,assertProductionStateVolume} from '../scripts/verify-production-state-image.mjs';
+
+test('state image probe defaults to a no-I/O plan and cannot claim production migration',()=>{
+  assert.equal(parseProductionStateImageOptions([]).mode,'plan');assert.equal(parseProductionStateImageOptions(['--plan']).mode,'plan');assert.equal(productionStateImagePlan.resourcesStarted,false);assert.equal(productionStateImagePlan.productionContacted,false);assert.equal(productionStateImagePlan.productionReleaseReady,false);assert.ok(productionStateImagePlan.notProven.some((x:string)=>x.includes('Commit uncertainty')));
+  for(const args of [['--execute'],['--execute','--support-revision='+'a'.repeat(40)],['--plan','--execute'],['--other']])assert.throws(()=>parseProductionStateImageOptions(args));
+});
+test('fixture names and container spec are bounded, isolated, and reject substituted identity',()=>{
+  const n=productionStateImageNames('a'.repeat(24)),image='sha256:'+'b'.repeat(64);assert.throws(()=>productionStateImageNames('../unsafe'));const args=productionStateContainerArgs(n,'first',image,'console.log(1)');assert.ok(args.includes('none')&&args.includes('--read-only')&&args.includes('100:101')&&args.includes('--pull=never'));assert.ok(args.includes('type=volume,src='+n.volume+',dst=/run/reader-release-state,volume-nocopy'));assert.ok(!args.includes('--publish')&&!args.includes('--env')&&!args.includes('--privileged'));assert.throws(()=>productionStateContainerArgs({...n,volume:'reader_reader_pg'},'first',image,'x'));assert.throws(()=>productionStateContainerArgs(n,'first','reader:latest','x'));
+  const info={id:'c'.repeat(64),name:'/'+n.first,image,labels:{'uk.co.jintao.reader.state-volume-probe':n.id},user:'100:101',mounts:[{Type:'volume',Name:n.volume,Destination:'/run/reader-release-state',RW:true}],network:'none',readOnly:true,memory:268435456,memorySwap:268435456,cpuQuota:35000,cpuPeriod:100000,ports:{}};assert.equal(assertProductionStateContainer(info,n,'first',image,info.id),true);for(const patch of [{id:'d'.repeat(64)},{network:'host'},{user:'0:0'},{mounts:[{Type:'bind',Name:n.volume,Destination:'/run/reader-release-state',RW:true}]},{readOnly:false},{memorySwap:-1}])assert.throws(()=>assertProductionStateContainer({...info,...patch},n,'first',image,info.id));
+  const volume={Name:n.volume,Driver:'local',Scope:'local',Labels:{'uk.co.jintao.reader.state-volume-probe':n.id},Options:null};assert.equal(assertProductionStateVolume(volume,n),true);for(const patch of [{Name:'reader_reader_pg'},{Driver:'remote'},{Options:{device:'/etc'}},{Labels:{}}])assert.throws(()=>assertProductionStateVolume({...volume,...patch},n));
+});
+test('embedded controller parses and uses the packaged native state and attestation modules',()=>{
+  const source=readFileSync('scripts/production-state-image-controller.cjs','utf8');assert.doesNotThrow(()=>new Function('require','process',source));assert.match(source,/private-release-production-state\.js/);assert.match(source,/production-host-attestation\.js/);assert.match(source,/nonce_replayed/);assert.match(source,/file\.sync\(\)/);assert.match(source,/dir\.sync\(\)/);assert.doesNotMatch(source,/postgres\.connect|docker\.sock|https?:\/\//);
+});

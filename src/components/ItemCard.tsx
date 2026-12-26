@@ -5,6 +5,7 @@ import type { DigestItem } from "@/lib/types";
 import { formatShanghaiDateTime } from "@/lib/dates";
 import { getReadIds, getStarIds, toggleRead, toggleStar } from "@/lib/readerStorage";
 import { engagementParts, heatFromEngagement } from "@/lib/heat";
+import {useReaderItemAnchorId} from './LegacyReaderAnchor';
 
 function authorHref(author: string, kind: string, sourceUrl: string) {
   const handle = author.replace(/^@/, "").trim();
@@ -23,6 +24,7 @@ function authorHref(author: string, kind: string, sourceUrl: string) {
 }
 
 export function ItemCard({ item, index }: { item: DigestItem; index: number }) {
+  const anchorId=useReaderItemAnchorId(item.id);
   const isHot = item.item_group === "hot";
   const engParts = engagementParts(item.engagement || {});
   const heat = heatFromEngagement(item.engagement || {}, item.score);
@@ -39,7 +41,7 @@ export function ItemCard({ item, index }: { item: DigestItem; index: number }) {
 
   return (
     <article
-      id={`item-${item.id}`}
+      id={anchorId}
       className={`item-card ${read ? "is-read" : ""} ${star ? "is-star" : ""}`}
     >
       <div className="item-top">

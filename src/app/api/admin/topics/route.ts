@@ -1,8 +1,13 @@
 import { assertAdmin } from "@/lib/auth";
+import {withLocalFreezeHttp} from '@/lib/workbench/freeze-http';
 import { query } from "@/lib/db";
 import { listTopics } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
+export const GET=withLocalFreezeHttp(handleGET);
+export const POST=withLocalFreezeHttp(handlePOST);
+export const PATCH=withLocalFreezeHttp(handlePATCH);
+export const DELETE=withLocalFreezeHttp(handleDELETE);
 
 function slugify(raw: string) {
   return String(raw || "")
@@ -12,7 +17,7 @@ function slugify(raw: string) {
     .replace(/^-|-$/g, "");
 }
 
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
   const includeDeleted = new URL(req.url).searchParams.get("all") === "1";
@@ -24,7 +29,7 @@ export async function GET(req: Request) {
   return Response.json({ topics });
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
 
@@ -57,7 +62,7 @@ export async function POST(req: Request) {
   return Response.json({ topic: res.rows[0] });
 }
 
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
 
@@ -123,7 +128,7 @@ export async function PATCH(req: Request) {
   }
 }
 
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
 

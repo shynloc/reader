@@ -1,0 +1,2 @@
+const platforms:Record<string,string>={x:'X',x_post:'X',x_thread:'X',x_article:'X',wechat:'微信公众号',blog:'博客',wordpress:'WordPress',xiaohongshu:'小红书',douyin:'抖音','weixin-video':'视频号',kuaishou:'快手',weibo:'微博',manual:'人工平台'};
+export function accountDisplayName(data?:Record<string,any>){if(!data)return '关联账号已移除';return [data.name||data.handle||'未命名账号',data.platformLabel||platforms[data.platform]||data.platform,data.handle&&data.handle!==data.name?data.handle:''].filter(Boolean).join(' · ');}

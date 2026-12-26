@@ -1,12 +1,14 @@
 import pg from "pg";
 
 const url = process.env.DATABASE_URL;
-if (!url) {
+if (!url && !process.env.LOCAL_PGLITE_PATH) {
   console.error("DATABASE_URL is required");
   process.exit(1);
 }
 
-const client = new pg.Client({ connectionString: url });
+const client = process.env.LOCAL_PGLITE_PATH
+  ? new (await import('@electric-sql/pglite')).PGlite(process.env.LOCAL_PGLITE_PATH)
+  : new pg.Client({ connectionString: url });
 
 const sql = `
 CREATE TABLE IF NOT EXISTS topics (
@@ -21,6 +23,7 @@ CREATE TABLE IF NOT EXISTS topics (
 );
 
 ALTER TABLE topics ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS collection_interval_days INTEGER NOT NULL DEFAULT 1 CHECK(collection_interval_days BETWEEN 1 AND 365);
 
 CREATE TABLE IF NOT EXISTS digests (
   id SERIAL PRIMARY KEY,
@@ -122,19 +125,21 @@ VALUES
   TRUE,
   2
 )
-ON CONFLICT (slug) DO UPDATE SET
-  description = EXCLUDED.description,
-  query_hints = EXCLUDED.query_hints,
-  sort_order = EXCLUDED.sort_order;
+-- Seeds fill missing topics only. Existing rows are Owner configuration,
+-- including archived slugs, and must survive every schema migration unchanged.
+ON CONFLICT (slug) DO NOTHING;
 `;
 
 async function main() {
-  await client.connect();
+  if (process.env.LOCAL_PGLITE_PATH) await client.waitReady;
+  else await client.connect();
   try {
-    await client.query(sql);
+    if (process.env.LOCAL_PGLITE_PATH) await client.exec(sql);
+    else await client.query(sql);
     console.log("migrate ok");
   } finally {
-    await client.end();
+    if (process.env.LOCAL_PGLITE_PATH) await client.close();
+    else await client.end();
   }
 }
 

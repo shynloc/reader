@@ -276,7 +276,7 @@ export function AdminPanel() {
             <button type="button" className="linkish" onClick={() => void removeTopic(t)}>
               删除
             </button>
-            <a href={`/?topic=${t.slug}`}>查看 →</a>
+            <a href={`/daily?topic=${encodeURIComponent(t.slug)}`}>查看 →</a>
           </div>
         </article>
       ))}

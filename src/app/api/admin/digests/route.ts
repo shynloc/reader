@@ -1,16 +1,18 @@
 import { assertAdmin } from "@/lib/auth";
+import {withLocalFreezeHttp} from '@/lib/workbench/freeze-http';
 import { query, withTransaction } from "@/lib/db";
 import { isValidDate } from "@/lib/dates";
 import { notifyDigestCreated } from "@/lib/notify";
 import type { UpsertDigestPayload } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const POST=withLocalFreezeHttp(handlePOST);
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const denied = assertAdmin(req);
   if (denied) return denied;
 
-  let body: UpsertDigestPayload & { notify?: boolean };
+  let body: UpsertDigestPayload & { notify?: boolean; create_only?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -84,24 +86,48 @@ export async function POST(req: Request) {
   }
 
   const result = await withTransaction(async (client) => {
+    // Serialize all writers using this endpoint against theme changes and each
+    // other before checking eligibility; a preflight GET cannot prevent races.
+    const lockedTopic = await client.query<{enabled:boolean;deleted_at:Date|null;collection_interval_days:number}>(
+      body.create_only === true
+        ? 'SELECT enabled,deleted_at,collection_interval_days FROM topics WHERE id=$1 FOR UPDATE'
+        : 'SELECT enabled,deleted_at FROM topics WHERE id=$1 FOR UPDATE', [topic.id]
+    );
+    if (!lockedTopic.rows[0]) return null;
+    if (body.create_only === true) {
+      const theme = lockedTopic.rows[0];
+      if (!theme.enabled || theme.deleted_at || !Number.isInteger(theme.collection_interval_days) || theme.collection_interval_days < 1 || theme.collection_interval_days > 365) return null;
+      const eligible = await client.query<{eligible:boolean}>(`SELECT
+        $2::date = (NOW() AT TIME ZONE 'Asia/Shanghai')::date AND NOT EXISTS (
+          SELECT 1 FROM digests d WHERE d.topic_id=$1 AND d.status='ready'
+          AND d.digest_date BETWEEN '0100-01-01'::date AND $2::date
+          AND d.digest_date + $3::int > $2::date
+          AND EXISTS (SELECT 1 FROM digest_items i WHERE i.digest_id=d.id AND BTRIM(i.title)<>'')
+        ) AS eligible`, [topic.id, digestDate, theme.collection_interval_days]);
+      if (eligible.rows[0]?.eligible !== true) return null;
+    }
     const prev = await client.query<{ id: number; notified_at: string | null }>(
       `SELECT id, notified_at FROM digests WHERE topic_id = $1 AND digest_date = $2::date`,
       [topic.id, digestDate]
     );
     const wasNotified = Boolean(prev.rows[0]?.notified_at);
 
-    const digRes = await client.query<{ id: number; notified_at: string | null }>(
-      `INSERT INTO digests (topic_id, digest_date, headline, overview, status, generated_at, meta)
+    const insert = `INSERT INTO digests (topic_id, digest_date, headline, overview, status, generated_at, meta)
        VALUES ($1, $2::date, $3, $4, $5, NOW(), $6::jsonb)
-       ON CONFLICT (topic_id, digest_date) DO UPDATE SET
+       ON CONFLICT (topic_id, digest_date) `;
+    // The scheduler must never replace an existing daily digest: its earlier
+    // collection-plan read cannot prevent another writer winning this race.
+    const conflict = body.create_only === true ? 'DO NOTHING' : `DO UPDATE SET
          headline = EXCLUDED.headline,
          overview = EXCLUDED.overview,
          status = EXCLUDED.status,
          generated_at = NOW(),
-         meta = EXCLUDED.meta
-       RETURNING id, notified_at`,
+         meta = EXCLUDED.meta`;
+    const digRes = await client.query<{ id: number; notified_at: string | null }>(
+      insert + conflict + ' RETURNING id, notified_at',
       [topic.id, digestDate, headline, overview, status, JSON.stringify(meta)]
     );
+    if (!digRes.rows[0]) return null;
     const digestId = digRes.rows[0].id;
 
     await client.query(`DELETE FROM digest_items WHERE digest_id = $1`, [digestId]);
@@ -171,6 +197,8 @@ export async function POST(req: Request) {
       savedItems: itemsRes.rows,
     };
   });
+
+  if (!result) return Response.json({ error: 'digest exists or theme is not eligible' }, { status: 409 });
 
   let notify: unknown = null;
   const shouldNotify = wantNotify && !result.wasNotified;

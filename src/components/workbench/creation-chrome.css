@@ -1,0 +1,33 @@
+.wb-app .wb-creation .wb-version-tabs{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:14px 0 18px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.wb-app .wb-creation .wb-version-tabs>button{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted);font-size:12px;line-height:1.5}
+.wb-app .wb-creation .wb-version-tabs>button.selected{color:var(--text);background:var(--accent-wash);border-color:var(--accent)}
+.wb-app .wb-creation .wb-editor-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:12px 0;margin:16px 0 0;border-top:1px solid var(--line)}
+.wb-app .wb-creation .wb-editor-toolbar>button{min-height:32px;padding:5px 9px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);font-size:12px;line-height:1.5}
+.wb-app .wb-creation :is(.wb-editor-toolbar,.wb-version-tabs)>button:hover{background:var(--accent-wash);color:var(--text);border-color:var(--accent)}
+.wb-app .wb-creation .cm-editor{border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:12px}
+.wb-app .wb-creation .wb-editor-status{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--muted);font-size:11px;line-height:1.7;padding:10px 0 14px}
+.wb-app .wb-creation .wb-document-outline{margin:8px 0 0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);overflow:hidden}
+.wb-app .wb-creation .wb-document-outline summary{display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 12px;font-size:12px;font-weight:600;list-style:none}
+.wb-app .wb-creation .wb-document-outline summary::-webkit-details-marker{display:none}
+.wb-app .wb-creation .wb-document-outline summary::before{content:'▸';color:var(--accent);transition:transform .16s ease}
+.wb-app .wb-creation .wb-document-outline[open] summary::before{transform:rotate(90deg)}
+.wb-app .wb-creation .wb-document-outline summary small{margin-inline-start:auto;color:var(--muted);font-size:11px;font-weight:400}
+.wb-app .wb-creation .wb-document-outline nav{max-height:240px;overflow:auto;border-top:1px solid var(--line);padding:5px 8px}
+.wb-app .wb-creation .wb-document-outline ol{list-style:none;padding:0;margin:0}
+.wb-app .wb-creation .wb-document-outline li{min-width:0}
+.wb-app .wb-creation .wb-document-outline li button{display:flex;align-items:baseline;gap:9px;width:100%;min-width:0;padding:7px 6px;border:0;border-radius:5px;background:transparent;color:var(--text);text-align:left;font-size:12px;line-height:1.5}
+.wb-app .wb-creation .wb-document-outline li button:hover,.wb-app .wb-creation .wb-document-outline li button:focus-visible{background:var(--accent-wash);outline:1px solid var(--accent)}
+.wb-app .wb-creation .wb-outline-level{flex:none;color:var(--accent);font-size:10px;font-weight:700}
+.wb-app .wb-creation .wb-outline-label{min-width:0;overflow-wrap:anywhere;flex:1}
+.wb-app .wb-creation .wb-document-outline li small{flex:none;color:var(--muted);font-size:10px}
+.wb-app .wb-creation .wb-document-outline nav p{padding:4px 6px;color:var(--muted);font-size:12px}
+.wb-app .wb-creation :is(.wb-panel-head .wb-actions,.wb-writing-area .wb-actions,.wb-assistant .wb-actions,.wb-page-heading .wb-actions) >button:not(.primary):not(.wb-button),.wb-app .wb-creation .wb-project-list .wb-panel>button,.wb-app .wb-creation .wb-project-list .wb-panel-head button{display:inline-flex;align-items:center;justify-content:center;gap:7px;width:auto;min-height:34px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--accent-wash);color:var(--text);font-size:12px;line-height:1.6}
+.wb-app .wb-creation .wb-project-list .wb-panel>button{margin:4px 5px 0 0}
+.wb-app .wb-creation .wb-project-list .wb-panel-head{gap:8px;flex-wrap:wrap}.wb-app .wb-creation .wb-project-list .wb-panel-head h2{font-size:17px;white-space:nowrap}
+.wb-app .wb-creation .wb-project-list .wb-list-item{line-height:1.7;overflow-wrap:anywhere}.wb-app .wb-creation .wb-project-list .wb-list-item small{display:block;margin-top:7px;font-size:10px;color:var(--muted);font-weight:400}
+.wb-app .wb-creation .wb-chat-log{display:grid;gap:12px;max-height:470px;overflow-y:auto;margin:12px 0 20px}.wb-app .wb-creation .wb-chat-message{padding:14px;border:1px solid var(--line);border-radius:9px;font-size:13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}.wb-app .wb-creation .wb-chat-message.user{background:var(--accent-wash)}.wb-app .wb-creation .wb-chat-message strong{display:block;font-size:11px;color:var(--muted);margin-bottom:6px}
+.wb-app .wb-creation .wb-form-grid>button{align-self:end;min-height:42px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--accent-wash);color:var(--text);font-size:12px;line-height:1.6;margin-bottom:15px}
+.wb-app .wb-creation :is(.wb-history-item,.wb-media-attachments){overflow-wrap:anywhere}.wb-app .wb-creation .wb-history-item{display:flex;align-items:flex-start;gap:18px;padding:16px 0;border-bottom:1px solid var(--line)}.wb-app .wb-creation .wb-history-item>div{flex:1;min-width:0}.wb-app .wb-creation .wb-history-item small{display:block;color:var(--muted);font-size:11px;margin:5px 0}
+@media(max-width:1450px){.wb-app .wb-creation .wb-creation-layout>.wb-assistant{grid-column:1/-1}.wb-app .wb-creation .wb-creation-layout.is-context-collapsed>.wb-assistant{grid-column:auto}}
+@media(max-width:1050px){.wb-app .wb-creation .wb-creation-layout.is-context-collapsed>.wb-assistant{grid-column:1/-1}}
+@media(max-width:780px){.wb-app .wb-creation .wb-creation-layout{grid-template-columns:minmax(0,1fr)}.wb-app .wb-creation .wb-creation-layout>.wb-assistant{grid-column:1/-1}.wb-app .wb-creation .wb-history-item{flex-wrap:wrap}.wb-app .wb-creation .wb-editor-toolbar{gap:5px}.wb-app .wb-creation .wb-editor-toolbar>button{padding:6px 9px}}

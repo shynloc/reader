@@ -1,0 +1,7 @@
+# Enable news collection and Reader ingestion without starting publication jobs.
+# Add this file last to the actual production Compose configuration.
+services:
+  web:
+    environment:
+      WB_WORKER_DISABLED: "0"
+      WB_PUBLICATION_WORKER_DISABLED: "1"
